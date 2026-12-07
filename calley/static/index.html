@@ -516,6 +516,35 @@
       display: flex;
       gap: 18px;
     }
+
+    /* Post-call Summary Card */
+    .summary-card {
+      display: none;
+      margin: 0 20px 12px;
+      padding: 12px 14px;
+      background: var(--canvas);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink);
+      white-space: pre-wrap;
+      max-height: 180px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+
+    .summary-card.visible { display: block; }
+
+    .summary-card-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
   </style>
 </head>
 <body>
@@ -562,7 +591,7 @@
           <input
             id="openingLine"
             type="text"
-            placeholder="Namaste, main Rahul bol raha hoon. Kya abhi aapke paas ek minute hai baat karne ke liye?"
+            placeholder="Namaste, main Rahul, Calley se bol raha hoon. Aapne haal hi mein Calley pe signup kiya tha, uske baare mein do minute baat kar sakte hain?"
           />
         </div>
 
@@ -654,6 +683,11 @@
 
       <div class="transcript-feed" id="transcriptList"></div>
 
+      <div class="summary-card" id="summaryCard">
+        <div class="summary-card-title">Call Summary</div>
+        <div id="summaryBody"></div>
+      </div>
+
       <div class="usage-footer">
         <div class="usage-items">
           <span id="sttUsage">STT 0.0s</span>
@@ -704,6 +738,8 @@
       callBtn: document.getElementById("callBtn"),
       exportBtn: document.getElementById("exportBtn"),
       transcriptList: document.getElementById("transcriptList"),
+      summaryCard: document.getElementById("summaryCard"),
+      summaryBody: document.getElementById("summaryBody"),
       sttUsage: document.getElementById("sttUsage"),
       llmUsage: document.getElementById("llmUsage"),
       ttsUsage: document.getElementById("ttsUsage"),
@@ -814,9 +850,9 @@
       els.dueDate.value = session.due_date || "";
       els.goal.value = session.goal || "recent signup follow-up";
       els.language.value = session.language || "hi-IN";
-      els.ttsVoice.value = session.tts_voice || "kavya_hi_conversational";
+      els.ttsVoice.value = session.tts_voice || "shubh_hi_customer";
       els.ttsModel.value = session.tts_model || "bulbul:v4-flash";
-      els.llmModel.value = session.llm_model || "gemini-3.5-flash-lite";
+      els.llmModel.value = session.llm_model || "google/gemini-3.5-flash-lite";
       els.sessionIdLabel.textContent = `ID ${session.session_id.slice(0, 8)}`;
 
       els.transcriptList.innerHTML = "";
@@ -826,7 +862,18 @@
         appendMessage(entry.role, entry.text, false, entry.timestamp);
       }
       showEmptyStateIfNeeded();
+      renderSummary(session.summary || "");
       updateUsage(session.usage);
+    }
+
+    function renderSummary(text) {
+      if (text && text.trim()) {
+        els.summaryBody.textContent = text.trim();
+        els.summaryCard.classList.add("visible");
+      } else {
+        els.summaryBody.textContent = "";
+        els.summaryCard.classList.remove("visible");
+      }
     }
 
     function collectFormPayload() {
@@ -1041,6 +1088,9 @@
             els.transcriptList.scrollTop = els.transcriptList.scrollHeight;
           } else if (msg.type === "usage") {
             updateUsage(msg.usage);
+          } else if (msg.type === "call_summary") {
+            renderSummary(msg.summary);
+            if (msg.captured_details?.name) els.customerName.value = msg.captured_details.name;
           }
         } catch (e) {
           console.warn("Failed to parse WS message:", e);
@@ -1104,6 +1154,9 @@
           els.transcriptList.scrollTop = els.transcriptList.scrollHeight;
         } else if (msg.type === "usage") {
           updateUsage(msg.usage);
+        } else if (msg.type === "call_summary") {
+          renderSummary(msg.summary);
+          if (msg.captured_details?.name) els.customerName.value = msg.captured_details.name;
         }
       };
     }

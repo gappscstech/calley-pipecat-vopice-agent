@@ -11,6 +11,8 @@ import redis.asyncio as aioredis
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from calley.prompts import OUTBOUND_OPENING_LINE
+
 
 @dataclass
 class CallUsageRecord:
@@ -43,9 +45,9 @@ class AgentSession(BaseModel):
 
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     title: str = "New Voice Session"
-    opening_line: str = (
-        "Namaste, main Rahul bol raha hoon. Kya abhi aapke paas ek minute hai baat karne ke liye?"
-    )
+    opening_line: str = OUTBOUND_OPENING_LINE
+    # "outbound" when the agent places the call, "inbound" when the customer calls in.
+    direction: str = "outbound"
     instructions: str = ""
     customer_name: str = "Customer"
     phone_number: str = ""
@@ -58,10 +60,11 @@ class AgentSession(BaseModel):
     language: str = "hi-IN"
     stt_model: str = "saaras:v4"
     tts_model: str = "bulbul:v4-flash"
-    tts_voice: str = "kavya_hi_conversational"
-    llm_model: str = "gemini-3.5-flash-lite"
+    tts_voice: str = "shubh_hi_customer"
+    llm_model: str = "google/gemini-3.5-flash-lite"
     transcript: list[TranscriptEntry] = Field(default_factory=list)
     captured_details: dict[str, Any] = Field(default_factory=dict)
+    summary: str = ""
     usage: dict[str, Any] = Field(
         default_factory=lambda: {
             "stt_seconds": 0.0,
@@ -141,7 +144,9 @@ class CallStateStore:
             logger.warning(f"Redis unavailable at {self._redis_url}: {exc}")
             self._redis = None
 
-    async def set_live_state(self, call_id: str, state: dict[str, str], ttl_secs: int = 3600) -> None:
+    async def set_live_state(
+        self, call_id: str, state: dict[str, str], ttl_secs: int = 3600
+    ) -> None:
         """Store live call state in Redis."""
         if not self._redis:
             return

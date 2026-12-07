@@ -1,7 +1,7 @@
 """Natural human-like audio effects: office ambiance mixer and thinking fillers."""
 
 import asyncio
-import itertools
+import random
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +41,7 @@ class OfficeAmbienceMixer(BaseAudioMixer):
         self._sample_rate = 8000
         self._loop_samples: np.ndarray = np.zeros(0, dtype=np.float32)
         self._cursor = 0
+        self._gain = volume
 
     def _build_ambience_loop(self, sample_rate: int, duration_secs: float = 10.0) -> np.ndarray:
         """Load the distant office crowd-chatter WAV and resample to ``sample_rate``."""
@@ -66,8 +67,16 @@ class OfficeAmbienceMixer(BaseAudioMixer):
     async def start(self, sample_rate: int):
         """Initialize the ambient loop at the transport output sample rate."""
         self._sample_rate = sample_rate
-        self._loop_samples = self._build_ambience_loop(sample_rate)
+        loop = self._build_ambience_loop(sample_rate)
+        # Crossfade the loop's tail into its head so the wrap point is inaudible.
+        fade = min(len(loop) // 4, int(sample_rate * 1.5))
+        if fade > 0:
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            head = loop[:fade] * ramp + loop[-fade:] * (1.0 - ramp)
+            loop = np.concatenate([head, loop[fade:-fade]])
+        self._loop_samples = loop.astype(np.float32)
         self._cursor = 0
+        self._gain = self._volume
 
     async def stop(self):
         """Release the ambient buffer."""
@@ -102,17 +111,22 @@ class OfficeAmbienceMixer(BaseAudioMixer):
             amb = np.concatenate(parts)
         self._cursor = end % loop_len
 
-        # Duck ambiance when the agent is actively speaking so speech stays crisp
+        # Duck under the agent's speech, ramping the gain across the chunk instead of
+        # switching it, so the background never audibly pumps.
         has_speech = float(np.max(np.abs(pcm))) > 300.0
-        gain = (self._volume * 0.45 if has_speech else self._volume) * 32767.0
-        mixed = np.clip(pcm + amb * gain, -32768.0, 32767.0).astype(np.int16)
+        target = self._volume * (0.5 if has_speech else 1.0)
+        step = 0.25 if has_speech else 0.04  # duck fast, recover slowly
+        new_gain = self._gain + (target - self._gain) * step
+        gains = np.linspace(self._gain, new_gain, n, dtype=np.float32) * 32767.0
+        self._gain = new_gain
+        mixed = np.clip(pcm + amb * gains, -32768.0, 32767.0).astype(np.int16)
         return mixed.tobytes()
 
 
 class ThinkingFillerProcessor(FrameProcessor):
     """Plays a brief, natural thinking cue when the LLM takes longer than ``delay_secs``."""
 
-    DEFAULT_FILLERS = ("Hmm...", "Haan ji...", "Ek second...", "Achha...")
+    DEFAULT_FILLERS = ("हम्म,", "जी,", "अच्छा,", "एक second,")
 
     def __init__(
         self,
@@ -130,7 +144,8 @@ class ThinkingFillerProcessor(FrameProcessor):
         """
         super().__init__(**kwargs)
         self._delay_secs = delay_secs
-        self._fillers = itertools.cycle(fillers)
+        self._fillers = fillers
+        self._last_filler: str | None = None
         self._timer_task: asyncio.Task | None = None
         self._saw_text = False
 
@@ -142,8 +157,11 @@ class ThinkingFillerProcessor(FrameProcessor):
     async def _speak_after_delay(self) -> None:
         try:
             await asyncio.sleep(self._delay_secs)
-            if not self._saw_text:
-                filler = next(self._fillers)
+            # A person doesn't say "hmm" before every answer: speak a cue only on
+            # some slow turns, and never the same one twice in a row.
+            if not self._saw_text and random.random() < 0.6:
+                filler = random.choice([f for f in self._fillers if f != self._last_filler])
+                self._last_filler = filler
                 await self.push_frame(TTSSpeakFrame(text=filler))
         except asyncio.CancelledError:
             pass
@@ -159,9 +177,7 @@ class ThinkingFillerProcessor(FrameProcessor):
         elif isinstance(frame, LLMTextFrame):
             self._saw_text = True
             self._cancel_timer()
-        elif isinstance(
-            frame, (LLMFullResponseEndFrame, InterruptionFrame, EndFrame, CancelFrame)
-        ):
+        elif isinstance(frame, (LLMFullResponseEndFrame, InterruptionFrame, EndFrame, CancelFrame)):
             self._cancel_timer()
 
         await self.push_frame(frame, direction)

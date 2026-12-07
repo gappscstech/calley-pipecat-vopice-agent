@@ -24,7 +24,11 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 DEFAULT_BLOCKED_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(free\s+waiver|100%\s+discount|maaf\s+kar\s+denge)\b", re.IGNORECASE),
     re.compile(r"\b(guarantee\s+refund|legal\s+action\s+immediately)\b", re.IGNORECASE),
+    re.compile(r"(माफ़?\s*कर\s*देंगे|100%\s*(discount|छूट)|free\s+waiver)", re.IGNORECASE),
 )
+
+# Ellipses and dashes make the TTS voice pause or stumble; speak them as commas.
+_PAUSE_MARKS = re.compile(r"\s*(?:…|\.{2,}|—|–|\s-\s)\s*")
 
 
 class OutputGuardProcessor(FrameProcessor):
@@ -34,7 +38,7 @@ class OutputGuardProcessor(FrameProcessor):
         self,
         *,
         blocked_patterns: Iterable[re.Pattern[str]] = DEFAULT_BLOCKED_PATTERNS,
-        fallback_text: str = "Ek second, main aapko hamare senior agent se connect kar deti hoon.",
+        fallback_text: str = "एक second, मैं आपको हमारे senior agent से connect कर देता हूँ।",
         **kwargs,
     ):
         """Initialize the guard processor.
@@ -54,9 +58,14 @@ class OutputGuardProcessor(FrameProcessor):
 
         if direction == FrameDirection.DOWNSTREAM and isinstance(frame, (LLMTextFrame, TextFrame)):
             text = frame.text or ""
+            cleaned = _PAUSE_MARKS.sub(", ", text)
+            if cleaned != text:
+                frame.text = text = cleaned
             for pattern in self._blocked_patterns:
                 if pattern.search(text):
-                    logger.warning(f"OutputGuardProcessor blocked text matching {pattern.pattern!r}")
+                    logger.warning(
+                        f"OutputGuardProcessor blocked text matching {pattern.pattern!r}"
+                    )
                     await self.push_frame(TextFrame(text=self._fallback_text), direction)
                     return
 

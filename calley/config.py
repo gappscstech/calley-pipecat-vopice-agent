@@ -9,7 +9,7 @@ class CalleySettings(BaseSettings):
 
     Defaults follow the Calley Voice Agent stack:
     - STT: Sarvam Saaras/Saarika streaming (``hi-IN``)
-    - LLM: OpenAI ``gpt-4.1-mini``
+    - LLM: Gemini ``gemini-3.5-flash-lite`` via OpenRouter
     - TTS: Sarvam ``bulbul:v4-flash`` (``hi-IN``)
     - Telephony: Exotel primary (8 kHz WebSocket), Twilio backup
     """
@@ -24,11 +24,12 @@ class CalleySettings(BaseSettings):
     sarvam_api_key: str = Field(..., alias="SARVAM_API_KEY")
     sarvam_stt_model: str = Field(default="saaras:v4", alias="SARVAM_STT_MODEL")
     sarvam_tts_model: str = Field(default="bulbul:v4-flash", alias="SARVAM_TTS_MODEL")
-    sarvam_tts_voice: str = Field(default="kavya_hi_conversational", alias="SARVAM_TTS_VOICE")
+    sarvam_tts_voice: str = Field(default="shubh_hi_customer", alias="SARVAM_TTS_VOICE")
     sarvam_language: str = Field(default="hi-IN", alias="SARVAM_LANGUAGE")
 
-    # LLM (Google Gemini default, OpenAI optional)
-    llm_model: str = Field(default="gemini-3.5-flash-lite", alias="LLM_MODEL")
+    # LLM: OpenRouter for "vendor/model" names (default), Gemini for "gemini-*", else OpenAI
+    llm_model: str = Field(default="google/gemini-3.5-flash-lite", alias="LLM_MODEL")
+    openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4.1-mini", alias="OPENAI_MODEL")
@@ -61,3 +62,8 @@ class CalleySettings(BaseSettings):
     mcp_auth_token: str = Field(default="", alias="MCP_AUTH_TOKEN")
     sarvam_mcp_command: str = Field(default="uvx", alias="SARVAM_MCP_COMMAND")
     sarvam_mcp_args: str = Field(default="sarvam-mcp", alias="SARVAM_MCP_ARGS")
+    # Comma-separated MCP tool names the LLM may call; "*" exposes every tool.
+    sarvam_mcp_tools: str = Field(
+        default="sarvam_tools_translate,sarvam_tools_transliterate,sarvam_tools_identify_language",
+        alias="SARVAM_MCP_TOOLS",
+    )

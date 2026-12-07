@@ -42,6 +42,7 @@ from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.google.llm import GoogleLLMService
 from pipecat.services.openai.llm import OpenAILLMService
+from pipecat.services.openrouter.llm import OpenRouterLLMService
 from pipecat.services.sarvam.stt import SarvamSTTService
 from pipecat.services.sarvam.tts import SarvamTTSService
 from pipecat.transcriptions.language import Language
@@ -100,7 +101,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         ),
     )
 
-    if settings.llm_model.startswith("gemini"):
+    if "/" in settings.llm_model:
+        llm = OpenRouterLLMService(
+            api_key=settings.openrouter_api_key,
+            settings=OpenRouterLLMService.Settings(
+                model=settings.llm_model,
+                system_instruction=build_system_instruction(customer),
+            ),
+        )
+    elif settings.llm_model.startswith("gemini"):
         llm = GoogleLLMService(
             api_key=settings.google_api_key,
             settings=GoogleLLMService.Settings(
@@ -121,7 +130,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     llm.register_direct_function(transfer_to_human)
     llm.register_direct_function(save_customer_details)
     llm.register_direct_function(end_call)
-    mcp_tools = await load_sarvam_mcp_tools(settings, llm)
+    mcp_tools = await load_sarvam_mcp_tools(settings)
 
     guard = OutputGuardProcessor()
 

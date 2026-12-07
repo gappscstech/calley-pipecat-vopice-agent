@@ -16,9 +16,7 @@ class DialResult:
     status: str
 
 
-async def dial_exotel(
-    settings: CalleySettings, to_number: str, session_id: str
-) -> DialResult:
+async def dial_exotel(settings: CalleySettings, to_number: str, session_id: str) -> DialResult:
     """Trigger an outbound Exotel call connected to the Voicebot flow."""
     missing = [
         name
@@ -38,7 +36,9 @@ async def dial_exotel(
         f"https://{settings.exotel_api_key}:{settings.exotel_api_token}"
         f"@{settings.exotel_subdomain}/v1/Accounts/{settings.exotel_sid}/Calls/connect.json"
     )
-    app_url = f"http://my.exotel.com/{settings.exotel_sid}/exoml/start_voice/{settings.exotel_app_id}"
+    app_url = (
+        f"http://my.exotel.com/{settings.exotel_sid}/exoml/start_voice/{settings.exotel_app_id}"
+    )
     payload = {
         "From": to_number,
         "CallerId": settings.exotel_caller_id,
@@ -57,9 +57,7 @@ async def dial_exotel(
     )
 
 
-async def dial_twilio(
-    settings: CalleySettings, to_number: str, session_id: str
-) -> DialResult:
+async def dial_twilio(settings: CalleySettings, to_number: str, session_id: str) -> DialResult:
     """Trigger an outbound Twilio call streaming 8 kHz audio to /ws/telephony/{session_id}."""
     missing = [
         name
@@ -82,10 +80,7 @@ async def dial_twilio(
         "</Connect>"
         "</Response>"
     )
-    url = (
-        f"https://api.twilio.com/2010-04-01/Accounts/"
-        f"{settings.twilio_account_sid}/Calls.json"
-    )
+    url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Calls.json"
     async with httpx.AsyncClient(
         auth=(settings.twilio_account_sid, settings.twilio_auth_token), timeout=15.0
     ) as client:

@@ -5,30 +5,49 @@ Run with:
 """
 
 import asyncio
+import re
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from urllib.parse import parse_qs
+from xml.sax.saxutils import quoteattr
 
 import httpx
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, Response
 from loguru import logger
 from pydantic import BaseModel
 
-from calley.audio_fx import OfficeAmbienceMixer, ThinkingFillerProcessor
+from calley.audio_fx import OfficeAmbienceMixer
 from calley.config import CalleySettings
 from calley.guard import EchoGateProcessor, OutputGuardProcessor
 from calley.mcp_tools import load_sarvam_mcp_tools
-from calley.prompts import FIXED_RULES_TEMPLATE, CustomerContext, build_system_instruction
+from calley.prompts import (
+    CONVERSATION_RULES,
+    FIXED_RULES_TEMPLATE,
+    INBOUND_CALL_CONTEXT,
+    INBOUND_OPENING_LINE,
+    LEGACY_OPENING_LINES,
+    OUTBOUND_CALL_CONTEXT,
+    OUTBOUND_OPENING_LINE,
+    CustomerContext,
+    build_system_instruction,
+)
 from calley.storage import AgentSession, CallStateStore, SessionFileStore, TranscriptEntry
+from calley.summarizer import generate_call_summary
 from calley.telephony import dial_outbound
 from calley.tools import (
     end_call,
-    save_customer_details as _save_customer_details,
-    schedule_callback as _schedule_callback,
     send_payment_link,
     transfer_to_human,
+)
+from calley.tools import (
+    save_customer_details as _save_customer_details,
+)
+from calley.tools import (
+    schedule_callback as _schedule_callback,
 )
 from calley.web_serializer import WebAudioFrameSerializer
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
@@ -37,6 +56,7 @@ from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
+    EndFrame,
     InterimTranscriptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
@@ -65,13 +85,15 @@ from pipecat.serializers.exotel import ExotelFrameSerializer
 from pipecat.serializers.twilio import TwilioFrameSerializer
 from pipecat.services.google.llm import GoogleLLMService
 from pipecat.services.openai.llm import OpenAILLMService
+from pipecat.services.openrouter.llm import OpenRouterLLMService
 from pipecat.services.sarvam.stt import SarvamSTTService
 from pipecat.services.sarvam.tts import SarvamTTSService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.turns.user_start import VADUserTurnStartStrategy
-from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
-from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
+from pipecat.turns.user_turn_completion import UserTurnCompletionConfig
+from pipecat.turns.user_turn_strategies import FilterIncompleteUserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 load_dotenv(".env", override=True)
@@ -88,9 +110,7 @@ class CreateSessionRequest(BaseModel):
     """Request payload for creating a voice-agent session."""
 
     title: str = "New Voice Session"
-    opening_line: str = (
-        "Namaste, main Rahul bol raha hoon. Kya abhi aapke paas ek minute hai baat karne ke liye?"
-    )
+    opening_line: str = OUTBOUND_OPENING_LINE
     instructions: str = ""
     customer_name: str = "Customer"
     phone_number: str = ""
@@ -101,8 +121,8 @@ class CreateSessionRequest(BaseModel):
     language: str = "hi-IN"
     stt_model: str = "saaras:v4"
     tts_model: str = "bulbul:v4-flash"
-    tts_voice: str = "kavya_hi_conversational"
-    llm_model: str = "gemini-3.5-flash-lite"
+    tts_voice: str = "shubh_hi_customer"
+    llm_model: str = "google/gemini-3.5-flash-lite"
 
 
 class UpdateSessionRequest(BaseModel):
@@ -143,16 +163,29 @@ async def broadcast_session_event(session_id: str, payload: dict) -> None:
         event_subscribers[session_id].discard(ws)
 
 
+GOODBYE_RE = re.compile(
+    r"(नमस्कार|namaskar|alvida|\bbye\b|\bgoodbye\b|din shubh ho|have a (?:great|good|nice) day)",
+    re.IGNORECASE,
+)
+
+
 class TranscriptObserver(BaseObserver):
     """Streams live transcripts, agent state, and usage metrics to the UI."""
 
-    def __init__(self, session: AgentSession, direct_ws: WebSocket | None = None):
+    def __init__(
+        self,
+        session: AgentSession,
+        direct_ws: WebSocket | None = None,
+        on_goodbye_finished: Callable[[], Awaitable[None]] | None = None,
+    ):
         """Initialize the observer for a live call."""
         super().__init__()
         self._session = session
         self._direct_ws = direct_ws
+        self._on_goodbye_finished = on_goodbye_finished
         self._seen_frame_ids: set[int] = set()
         self._assistant_buffer: list[str] = []
+        self._pending_hangup = False
 
     async def _emit(self, payload: dict) -> None:
         if self._direct_ws is not None:
@@ -221,8 +254,11 @@ class TranscriptObserver(BaseObserver):
                         "timestamp": entry.timestamp,
                     }
                 )
+                if len(self._session.transcript) > 1 and GOODBYE_RE.search(entry.text):
+                    self._pending_hangup = True
 
         elif isinstance(frame, UserStartedSpeakingFrame):
+            self._pending_hangup = False
             await self._emit({"type": "state", "state": "listening"})
 
         elif isinstance(frame, BotStartedSpeakingFrame):
@@ -230,6 +266,9 @@ class TranscriptObserver(BaseObserver):
 
         elif isinstance(frame, BotStoppedSpeakingFrame):
             await self._emit({"type": "state", "state": "idle"})
+            if self._pending_hangup and self._on_goodbye_finished is not None:
+                self._pending_hangup = False
+                await self._on_goodbye_finished()
 
         elif isinstance(frame, MetricsFrame):
             changed = False
@@ -257,6 +296,22 @@ def _resolve_language(code: str) -> Language:
 
 
 def _build_llm(settings: CalleySettings, model_name: str, system_instruction: str):
+    # With an OpenRouter key, sessions saved with a bare Gemini/OpenAI model name
+    # run on the configured OpenRouter default instead.
+    if settings.openrouter_api_key and "/" not in model_name:
+        logger.info(f"Model '{model_name}' routed to OpenRouter as '{settings.llm_model}'")
+        model_name = settings.llm_model
+    if "/" in model_name:
+        if not settings.openrouter_api_key:
+            raise ValueError("Missing OPENROUTER_API_KEY in calley/.env")
+        return OpenRouterLLMService(
+            api_key=settings.openrouter_api_key,
+            settings=OpenRouterLLMService.Settings(
+                model=model_name,
+                system_instruction=system_instruction,
+                max_tokens=150,
+            ),
+        )
     if model_name.startswith("gemini"):
         if not settings.google_api_key:
             raise ValueError("Missing GOOGLE_API_KEY in calley/.env")
@@ -279,6 +334,17 @@ def _build_llm(settings: CalleySettings, model_name: str, system_instruction: st
             max_tokens=150,
         ),
     )
+
+
+# Female voices that earlier sessions defaulted to; the persona "Rahul" is male.
+_LEGACY_VOICES = ("kavya_hi_conversational",)
+
+
+def _session_voice(session: AgentSession, settings: CalleySettings) -> str:
+    voice = session.tts_voice or settings.sarvam_tts_voice
+    if not voice or voice in _LEGACY_VOICES:
+        return "shubh_hi_customer"
+    return voice
 
 
 def _default_instructions() -> str:
@@ -313,6 +379,7 @@ async def _run_pipeline_session(
     )
     system_instruction = (
         f"{rendered_instructions}\n\n"
+        f"{CONVERSATION_RULES.replace('{company_name}', customer.company_name)}\n\n"
         f"Customer details:\n"
         f"- Name: {customer.name}\n"
         + (f"- Phone: {session.phone_number}\n" if session.phone_number else "")
@@ -321,6 +388,16 @@ async def _run_pipeline_session(
         + (f"- Date: {customer.due_date}\n" if customer.due_date else "")
         if session.instructions.strip()
         else build_system_instruction(customer)
+    )
+    inbound = session.direction == "inbound"
+    if not inbound and session.opening_line in (*LEGACY_OPENING_LINES, ""):
+        session.opening_line = OUTBOUND_OPENING_LINE
+    system_instruction += "\n\n" + (
+        INBOUND_CALL_CONTEXT if inbound else OUTBOUND_CALL_CONTEXT
+    ).format(
+        name=customer.name or "the customer",
+        company_name=customer.company_name,
+        goal=customer.goal or "follow up",
     )
 
     store = CallStateStore(settings.redis_url)
@@ -331,7 +408,7 @@ async def _run_pipeline_session(
         params=FastAPIWebsocketParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
-            audio_out_mixer=OfficeAmbienceMixer(volume=0.055),
+            audio_out_mixer=OfficeAmbienceMixer(volume=0.03),
             serializer=serializer,
         ),
     )
@@ -401,30 +478,27 @@ async def _run_pipeline_session(
     llm.register_direct_function(transfer_to_human)
     llm.register_direct_function(save_customer_details)
     llm.register_direct_function(end_call)
-    mcp_tools = await load_sarvam_mcp_tools(settings, llm)
+    mcp_tools = await load_sarvam_mcp_tools(settings)
 
     echo_gate = EchoGateProcessor(tail_secs=0.4)
     guard = OutputGuardProcessor()
-    thinking_filler = ThinkingFillerProcessor(delay_secs=0.45)
 
     tts = SarvamTTSService(
         api_key=settings.sarvam_api_key,
         sample_rate=sample_rate,
         settings=SarvamTTSService.Settings(
             model=session.tts_model or settings.sarvam_tts_model,
-            voice=session.tts_voice or settings.sarvam_tts_voice or "kavya_hi_conversational",
+            voice=_session_voice(session, settings),
             language=language,
             min_buffer_size=30,
-            pace=1.05,
+            pace=0.95,
             enable_preprocessing=True,
         ),
     )
 
-    initial_messages = [
-        {"role": entry.role, "content": entry.text}
-        for entry in session.transcript
-        if entry.role in ("user", "assistant")
-    ]
+    # Each call is a new conversation: earlier calls stay in the saved transcript for
+    # the console, but the model only sees this call.
+    initial_messages: list[dict] = []
     context = LLMContext(
         messages=initial_messages,
         tools=[
@@ -443,13 +517,22 @@ async def _run_pipeline_session(
                 params=VADParams(
                     confidence=0.75,
                     start_secs=0.25,
-                    stop_secs=0.60,
-                    min_volume=0.6,
+                    # Short VAD silence; Smart Turn decides whether the caller is done.
+                    stop_secs=0.2,
+                    # Browser mics (noise-suppressed, 16 kHz) run much quieter than phone lines.
+                    min_volume=0.6 if sample_rate == 8000 else 0.3,
                 )
             ),
-            user_turn_strategies=UserTurnStrategies(
+            # Smart Turn proposes the end of the caller's turn from audio; the LLM then
+            # confirms the thought is complete, so Hindi fillers ("लाइक", "जो", "मतलब")
+            # keep the turn open instead of drawing a new question.
+            user_turn_strategies=FilterIncompleteUserTurnStrategies(
                 start=[VADUserTurnStartStrategy(enable_interruptions=False)],
-                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.75)],
+                stop=[TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3())],
+                config=UserTurnCompletionConfig(
+                    incomplete_short_timeout=3.0,
+                    incomplete_long_timeout=6.0,
+                ),
             ),
         ),
     )
@@ -462,14 +545,24 @@ async def _run_pipeline_session(
             user_aggregator,
             llm,
             guard,
-            thinking_filler,
             tts,
             transport.output(),
             assistant_aggregator,
         ]
     )
 
-    observer = TranscriptObserver(session, direct_ws=direct_ws_events)
+    worker_ref: list[PipelineWorker] = []
+
+    async def _hangup_after_goodbye() -> None:
+        logger.info(f"Auto-ending call after goodbye session_id={session.session_id}")
+        if worker_ref:
+            await worker_ref[0].queue_frames([EndFrame()])
+
+    observer = TranscriptObserver(
+        session,
+        direct_ws=direct_ws_events,
+        on_goodbye_finished=_hangup_after_goodbye,
+    )
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(
@@ -481,6 +574,7 @@ async def _run_pipeline_session(
         observers=[observer],
         processor_unusable_policy=ProcessorUnusablePolicy.END,
     )
+    worker_ref.append(worker)
 
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
@@ -496,9 +590,9 @@ async def _run_pipeline_session(
         await broadcast_session_event(
             session.session_id, {"type": "call_status", "status": "connected"}
         )
-        opening = (session.opening_line or "").replace(
-            "{user_name}", customer.name or "there"
-        ).strip()
+        opening = (
+            (session.opening_line or "").replace("{user_name}", customer.name or "there").strip()
+        )
         if opening:
             context.add_message({"role": "assistant", "content": opening})
             entry = TranscriptEntry(role="assistant", text=opening)
@@ -541,10 +635,23 @@ async def _run_pipeline_session(
         pass
     finally:
         session.call_status = "ended"
+        if session.transcript:
+            summary = await generate_call_summary(settings, session)
+            if summary:
+                session.summary = summary
         session_store.save_session(session)
         await broadcast_session_event(
             session.session_id, {"type": "call_status", "status": "ended"}
         )
+        if session.summary:
+            await broadcast_session_event(
+                session.session_id,
+                {
+                    "type": "call_summary",
+                    "summary": session.summary,
+                    "captured_details": session.captured_details,
+                },
+            )
         await store.close()
         try:
             await websocket.close()
@@ -562,9 +669,7 @@ async def index():
 async def get_config():
     """Return available models, voices, languages, and default instructions."""
     return {
-        "default_opening_line": (
-            "Namaste, main Rahul bol raha hoon. Kya abhi aapke paas ek minute hai baat karne ke liye?"
-        ),
+        "default_opening_line": OUTBOUND_OPENING_LINE,
         "default_instructions": _default_instructions(),
         "languages": [
             {"code": "hi-IN", "label": "Hindi (hi-IN)"},
@@ -585,6 +690,7 @@ async def get_config():
         "stt_models": ["saaras:v4", "saaras:v3"],
         "tts_models": ["bulbul:v4-flash", "bulbul:v3"],
         "tts_voices": [
+            "shubh_hi_customer",
             "kavya_hi_conversational",
             "rahul_hi_conversational",
             "aditya_hi_conversational",
@@ -601,6 +707,11 @@ async def get_config():
             "priya",
         ],
         "llm_models": [
+            "google/gemini-3.5-flash-lite",
+            "openai/gpt-4.1-mini",
+            "openai/gpt-4o-mini",
+            "openai/gpt-4.1-nano",
+            "openai/gpt-4.1",
             "gemini-3.5-flash-lite",
             "gemini-3.6-flash",
             "gpt-4.1-mini",
@@ -680,6 +791,10 @@ async def dial_session(session_id: str, req: DialRequest):
 
     session.phone_number = to_number
     session.telephony_provider = provider
+    # We place this call: the agent opens with our outbound line.
+    session.direction = "outbound"
+    if session.opening_line in (INBOUND_OPENING_LINE, *LEGACY_OPENING_LINES, ""):
+        session.opening_line = OUTBOUND_OPENING_LINE
     settings = CalleySettings()
 
     try:
@@ -696,6 +811,38 @@ async def dial_session(session_id: str, req: DialRequest):
     session.call_status = result.status
     session_store.save_session(session)
     return session.model_dump()
+
+
+@app.post("/twilio/incoming")
+async def twilio_incoming(request: Request):
+    """Answer an inbound Twilio call by streaming it to a new agent session.
+
+    Set this URL (``https://<public host>/twilio/incoming``) as the Twilio number's
+    voice webhook. The stream URL is built from the host Twilio reached us on.
+    """
+    form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
+    caller = form.get("From", "")
+    session = session_store.save_session(
+        AgentSession(
+            title=f"Inbound call {caller}".strip(),
+            opening_line=INBOUND_OPENING_LINE,
+            instructions=_default_instructions(),
+            phone_number=caller,
+            telephony_provider="twilio",
+            call_sid=form.get("CallSid", ""),
+            call_status="inbound",
+            direction="inbound",
+            goal="inbound inquiry: find out why they called and help",
+        )
+    )
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    stream_url = f"wss://{host}/ws/telephony/{session.session_id}"
+    logger.info(f"Inbound Twilio call from {caller} -> session {session.session_id}")
+    twiml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f"<Response><Connect><Stream url={quoteattr(stream_url)} /></Connect></Response>"
+    )
+    return Response(content=twiml, media_type="application/xml")
 
 
 @app.websocket("/ws/events/{session_id}")
