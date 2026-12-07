@@ -32,6 +32,7 @@ from calley.prompts import (
     LEGACY_OPENING_LINES,
     OUTBOUND_CALL_CONTEXT,
     OUTBOUND_OPENING_LINE,
+    VOICE_EXECUTION_RULES,
     CustomerContext,
     build_system_instruction,
 )
@@ -379,7 +380,7 @@ async def _run_pipeline_session(
     )
     system_instruction = (
         f"{rendered_instructions}\n\n"
-        f"{CONVERSATION_RULES.replace('{company_name}', customer.company_name)}\n\n"
+        f"{VOICE_EXECUTION_RULES}\n\n"
         f"Customer details:\n"
         f"- Name: {customer.name}\n"
         + (f"- Phone: {session.phone_number}\n" if session.phone_number else "")
