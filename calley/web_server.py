@@ -21,6 +21,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from calley.audio_fx import OfficeAmbienceMixer
+from calley.budget import budget_exceeded
 from calley.config import CalleySettings
 from calley.guard import EchoGateProcessor, OutputGuardProcessor
 from calley.mcp_tools import load_sarvam_mcp_tools
@@ -294,6 +295,10 @@ def _resolve_language(code: str) -> Language:
         return Language(code)
     except ValueError:
         return Language.HI_IN
+
+
+async def _over_budget(settings: CalleySettings) -> bool:
+    return await budget_exceeded(settings.openrouter_api_key, settings.openrouter_budget_usd)
 
 
 def _build_llm(settings: CalleySettings, model_name: str, system_instruction: str):
@@ -797,6 +802,8 @@ async def dial_session(session_id: str, req: DialRequest):
     if session.opening_line in (INBOUND_OPENING_LINE, *LEGACY_OPENING_LINES, ""):
         session.opening_line = OUTBOUND_OPENING_LINE
     settings = CalleySettings()
+    if await _over_budget(settings):
+        raise HTTPException(status_code=402, detail="OpenRouter budget reached; call not placed.")
 
     try:
         result = await dial_outbound(settings, provider, to_number, session_id)
@@ -823,6 +830,11 @@ async def twilio_incoming(request: Request):
     """
     form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
     caller = form.get("From", "")
+    if await _over_budget(CalleySettings()):
+        return Response(
+            content='<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>',
+            media_type="application/xml",
+        )
     session = session_store.save_session(
         AgentSession(
             title=f"Inbound call {caller}".strip(),
@@ -864,6 +876,9 @@ async def websocket_events(websocket: WebSocket, session_id: str):
 async def websocket_call(websocket: WebSocket, session_id: str):
     """Run a live browser 16 kHz WebSocket voice session."""
     await websocket.accept()
+    if await _over_budget(CalleySettings()):
+        await websocket.close(code=1008, reason="OpenRouter budget reached")
+        return
     session = session_store.get_session(session_id)
     if not session:
         session = session_store.save_session(
@@ -882,6 +897,9 @@ async def websocket_call(websocket: WebSocket, session_id: str):
 async def websocket_telephony(websocket: WebSocket, session_id: str):
     """Handle an incoming Exotel or Twilio 8 kHz media stream WebSocket."""
     await websocket.accept()
+    if await _over_budget(CalleySettings()):
+        await websocket.close(code=1008, reason="OpenRouter budget reached")
+        return
     session = session_store.get_session(session_id)
     if not session:
         session = session_store.save_session(

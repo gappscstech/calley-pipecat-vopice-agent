@@ -30,6 +30,8 @@ class CalleySettings(BaseSettings):
     # LLM: OpenRouter for "vendor/model" names (default), Gemini for "gemini-*", else OpenAI
     llm_model: str = Field(default="google/gemini-3.5-flash-lite", alias="LLM_MODEL")
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
+    # New calls are refused once this key's OpenRouter spend reaches the budget (USD); 0 disables.
+    openrouter_budget_usd: float = Field(default=2.0, alias="OPENROUTER_BUDGET_USD")
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     openai_model: str = Field(default="gpt-4.1-mini", alias="OPENAI_MODEL")
