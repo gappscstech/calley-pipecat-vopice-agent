@@ -1,0 +1,204 @@
+# Server Setup Guide
+
+Deploy the Calley voice worker on a Linux server (Ubuntu 22.04/24.04) with a fixed domain, HTTPS/WSS, and systemd. This replaces the laptop flow (`launch.sh` + quick tunnel).
+
+## 1. Requirements
+
+- Ubuntu 22.04+ VM, 2 vCPU / 4 GB RAM minimum (Silero VAD + Smart Turn run on CPU).
+- A domain with an A record pointing to the server, for example `voice.example.com`.
+- Open inbound ports 80 and 443. Keep 7860 closed to the internet.
+- API keys: Sarvam (required), OpenRouter, Gemini or OpenAI (one LLM), Twilio and/or Exotel.
+
+## 2. System packages
+
+```bash
+sudo apt update && sudo apt install -y git curl build-essential ffmpeg libportaudio2 nginx certbot python3-certbot-nginx redis-server
+curl -LsSf https://astral.sh/uv/install.sh | sh      # installs uv and uvx
+source ~/.bashrc
+```
+
+**Other Linux (Amazon Linux, RHEL, Rocky, Alma):** replace `apt` with `dnf` and use these package names. Install certbot via `sudo dnf install -y certbot python3-certbot-nginx`.
+
+```bash
+sudo dnf install -y git curl gcc gcc-c++ make ffmpeg-free portaudio nginx redis
+sudo systemctl enable --now redis nginx
+```
+
+On RHEL-family systems with SELinux enforcing, allow nginx to proxy: `sudo setsebool -P httpd_can_network_connect 1`. Use `firewall-cmd --permanent --add-service={http,https} && sudo firewall-cmd --reload` instead of `ufw`. The rest of the guide (systemd, nginx config, certbot) is identical.
+
+## 3. Get the code and install
+
+```bash
+sudo useradd -m -s /bin/bash calley
+sudo -iu calley
+git clone <your-repo-url> pipecat && cd pipecat
+uv sync --group dev --all-extras --no-extra gstreamer --no-extra local
+```
+
+Python 3.11+ is required; `uv` downloads one if the system version is older.
+
+## 4. Configure
+
+```bash
+cp calley/env.example calley/.env
+chmod 600 calley/.env
+nano calley/.env
+```
+
+Set at least:
+
+```env
+SARVAM_API_KEY=...
+LLM_MODEL=google/gemini-3.5-flash-lite
+OPENROUTER_API_KEY=...
+
+TELEPHONY_PROVIDER=twilio            # or exotel
+TWILIO_ACCOUNT_SID=...
+TWILIO_AUTH_TOKEN=...
+TWILIO_FROM_NUMBER=+1...
+PUBLIC_WS_URL=wss://voice.example.com   # fixed domain, no trailing slash
+
+REDIS_URL=redis://localhost:6379/0
+CALLEY_CRM_BASE_URL=https://<your-crm>
+CALLEY_CRM_API_KEY=...
+```
+
+Exotel also needs `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN`, `EXOTEL_SID`, `EXOTEL_CALLER_ID`, `EXOTEL_APP_ID`. Set `SARVAM_MCP_ENABLED=true` only if `uvx` is on the service `PATH` (step 6).
+
+Never commit `calley/.env`; it is gitignored.
+
+## 5. Smoke test
+
+```bash
+.venv/bin/python -m calley.web_server
+# in another shell
+curl -I http://localhost:7860/
+```
+
+A `200` means the app runs. Stop it with Ctrl+C.
+
+## 6. systemd service
+
+Create `/etc/systemd/system/calley.service`:
+
+```ini
+[Unit]
+Description=Calley voice worker
+After=network.target redis-server.service
+
+[Service]
+User=calley
+WorkingDirectory=/home/calley/pipecat
+Environment=PATH=/home/calley/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/calley/pipecat/.venv/bin/python -m calley.web_server
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now calley
+journalctl -u calley -f          # live logs
+```
+
+The app also writes logs and session JSON under `calley/data/`; back that directory up.
+
+## 7. nginx + HTTPS
+
+Create `/etc/nginx/sites-available/calley`:
+
+```nginx
+server {
+    server_name voice.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:7860;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/calley /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d voice.example.com
+```
+
+The `Upgrade` headers and long timeouts are required: calls are WebSockets and drop without them.
+
+## 8. Firewall
+
+```bash
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
+```
+
+Do not open 7860. Optionally bind the app to localhost only by changing `host="0.0.0.0"` to `host="127.0.0.1"` in `calley/web_server.py`.
+
+## 9. Wire telephony
+
+**Twilio** (inbound): in the Twilio console, set the number's voice webhook to `https://voice.example.com/twilio/incoming`, HTTP POST. Outbound calls use the dial button in the console.
+
+**Exotel**: point the Voicebot applet's WebSocket URL at `wss://voice.example.com/ws/telephony/<session_id>`, and fill the `EXOTEL_*` variables.
+
+## 10. Security: the console has no login
+
+The web console and `/api/*` endpoints have no authentication in the code. Anyone who finds the URL can read sessions, start calls, and spend your Twilio/LLM credit. Before going live, do one of these:
+
+- Basic auth in nginx for everything except `/twilio/incoming` and `/ws/telephony/`:
+
+  ```nginx
+  location / {
+      auth_basic "Calley";
+      auth_basic_user_file /etc/nginx/.htpasswd;   # sudo htpasswd -c /etc/nginx/.htpasswd admin
+      # ...same proxy settings as above
+  }
+  location ~ ^/(twilio/incoming|ws/telephony/) {
+      # ...same proxy settings, no auth_basic (Twilio/Exotel cannot log in)
+  }
+  ```
+
+- Or restrict the console to your office IP (`allow x.x.x.x; deny all;`) or a VPN.
+
+Also rotate any API key that has been pasted into chats, screenshots, or commits.
+
+## 11. Verify
+
+1. `curl -I https://voice.example.com/` returns 200 (or 401 with basic auth).
+2. Open the console, create a session, click **Test in Browser**; the agent should greet you.
+3. Call the Twilio number; the agent should answer and a session "Inbound call +…" appears.
+4. `journalctl -u calley -n 100` shows no LLM or Sarvam errors.
+
+## 12. Operations
+
+| Task | Command |
+|---|---|
+| Update | `cd ~/pipecat && git pull && uv sync --group dev --all-extras --no-extra gstreamer --no-extra local && sudo systemctl restart calley` |
+| Restart | `sudo systemctl restart calley` |
+| Logs | `journalctl -u calley -f` and `calley/data/logs/` |
+| Renew TLS | automatic via certbot timer; test with `sudo certbot renew --dry-run` |
+
+## 13. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Call drops after 2–10 s, Twilio 31920/31922 | `PUBLIC_WS_URL` wrong or nginx missing WebSocket headers. Must be `wss://voice.example.com`. Restart after editing `.env`. |
+| 502 from nginx | Service down: `systemctl status calley`. |
+| Greets then silent | LLM call failing; check logs for 401/403. Verify `LLM_MODEL` matches the key you set. |
+| "Sarvam MCP ... failed" | `uvx` not on the service `PATH`; fix the `Environment=PATH=` line. |
+| Redis warning | Start Redis (`systemctl start redis-server`) or ignore; it is optional. |
+| High latency | Pick a server region near your callers and the Sarvam/LLM endpoints (India: Mumbai). |
+
+## 14. Scaling notes
+
+One process serves many concurrent calls, but VAD and turn detection use CPU. For heavy load, run more instances on different ports behind nginx `upstream` with `ip_hash`, and share state through Redis. Load test before launch.
