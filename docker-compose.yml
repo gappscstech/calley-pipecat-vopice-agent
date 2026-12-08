@@ -1,0 +1,20 @@
+services:
+  calley:
+    build: .
+    env_file: calley/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:7860:7860"   # proxy via nginx/Plesk; do not expose publicly
+    volumes:
+      - calley-data:/app/calley/data
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes:
+  calley-data:
