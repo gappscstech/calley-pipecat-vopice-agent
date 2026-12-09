@@ -24,10 +24,11 @@ async def send_payment_link(params: FunctionCallParams, lead_id: str, channel: s
     # TODO: Integrate with Calley Node.js CRM endpoint (e.g. POST /api/calls/payment-link).
     await params.result_callback(
         {
-            "status": "sent",
+            "status": "requested",
             "lead_id": lead_id,
             "channel": channel,
-            "message": f"Payment link sent via {channel}.",
+            "note": f"Payment link requested on {channel}; it arrives shortly. Say it will "
+            "arrive shortly, not that it was sent.",
         }
     )
 
@@ -43,9 +44,10 @@ async def schedule_callback(params: FunctionCallParams, lead_id: str, preferred_
     # TODO: Integrate with Calley Node.js CRM / BullMQ callback queue.
     await params.result_callback(
         {
-            "status": "scheduled",
+            "status": "noted",
             "lead_id": lead_id,
             "preferred_time": preferred_time,
+            "note": "Callback noted for this time; the team calls then.",
         }
     )
 
@@ -61,9 +63,11 @@ async def transfer_to_human(params: FunctionCallParams, lead_id: str, reason: st
     # TODO: Trigger Exotel/Twilio call transfer API and end/handoff the bot session.
     await params.result_callback(
         {
-            "status": "transfer_initiated",
+            "status": "noted",
             "lead_id": lead_id,
             "reason": reason,
+            "note": "A person from the team will call the caller back; there is no live "
+            "transfer. Say someone will call them back, not that you are connecting them.",
         }
     )
 

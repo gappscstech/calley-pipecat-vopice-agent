@@ -48,6 +48,8 @@ class CalleySettings(BaseSettings):
     twilio_account_sid: str = Field(default="", alias="TWILIO_ACCOUNT_SID")
     twilio_auth_token: str = Field(default="", alias="TWILIO_AUTH_TOKEN")
     twilio_from_number: str = Field(default="", alias="TWILIO_FROM_NUMBER")
+    # WhatsApp sender for the send_message tool, e.g. "+14155238886" (Twilio sandbox).
+    twilio_whatsapp_from: str = Field(default="", alias="TWILIO_WHATSAPP_FROM")
 
     # State, transcripts, and recordings
     redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")

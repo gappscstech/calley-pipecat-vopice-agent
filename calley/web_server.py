@@ -5,7 +5,11 @@ Run with:
 """
 
 import asyncio
+import hashlib
+import hmac
+import json
 import re
+import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -18,15 +22,17 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 
 from calley.audio_fx import OfficeAmbienceMixer
 from calley.budget import budget_exceeded
 from calley.config import CalleySettings
+from calley.flow import SIGNUP_FOLLOWUP, SignupFollowupFlow, load_knowledge
 from calley.guard import EchoGateProcessor, OutputGuardProcessor
 from calley.mcp_tools import load_sarvam_mcp_tools
 from calley.prompts import (
     CONVERSATION_RULES,
+    FACTS_HEADING,
     FIXED_RULES_TEMPLATE,
     INBOUND_CALL_CONTEXT,
     INBOUND_OPENING_LINE,
@@ -38,23 +44,22 @@ from calley.prompts import (
     build_system_instruction,
 )
 from calley.storage import AgentSession, CallStateStore, SessionFileStore, TranscriptEntry
-from calley.summarizer import generate_call_summary
+from calley.summarizer import analyze_call
 from calley.telephony import dial_outbound
-from calley.tools import (
-    end_call,
-    send_payment_link,
-    transfer_to_human,
-)
-from calley.tools import (
-    save_customer_details as _save_customer_details,
-)
-from calley.tools import (
-    schedule_callback as _schedule_callback,
+from calley.tool_runtime import (
+    DEFAULT_FAILURE_NOTE,
+    ToolConfig,
+    ToolError,
+    ToolRuntime,
+    default_tools,
+    parse_tools,
+    render,
 )
 from calley.web_serializer import WebAudioFrameSerializer
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.flows import FlowManager
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
@@ -92,7 +97,7 @@ from pipecat.services.sarvam.stt import SarvamSTTService
 from pipecat.services.sarvam.tts import SarvamTTSService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
-from pipecat.turns.user_start import VADUserTurnStartStrategy
+from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
 from pipecat.turns.user_turn_completion import UserTurnCompletionConfig
 from pipecat.turns.user_turn_strategies import FilterIncompleteUserTurnStrategies
@@ -120,6 +125,15 @@ class CreateSessionRequest(BaseModel):
     amount_inr: int | None = None
     due_date: str | None = None
     goal: str = "recent signup follow-up"
+    flow: str = ""
+    knowledge: str = ""
+    input_variables: list[dict] = Field(default_factory=list)
+    output_variables: list[dict] = Field(default_factory=list)
+    goal_rule: dict = Field(default_factory=dict)
+    tools: list[dict] | None = None
+    links: list[dict] = Field(default_factory=list)
+    call_settings: dict = Field(default_factory=dict)
+    webhooks: dict = Field(default_factory=dict)
     language: str = "hi-IN"
     stt_model: str = "saaras:v4"
     tts_model: str = "bulbul:v4-flash"
@@ -139,6 +153,15 @@ class UpdateSessionRequest(BaseModel):
     amount_inr: int | None = None
     due_date: str | None = None
     goal: str | None = None
+    flow: str | None = None
+    knowledge: str | None = None
+    input_variables: list[dict] | None = None
+    output_variables: list[dict] | None = None
+    goal_rule: dict | None = None
+    tools: list[dict] | None = None
+    links: list[dict] | None = None
+    call_settings: dict | None = None
+    webhooks: dict | None = None
     language: str | None = None
     stt_model: str | None = None
     tts_model: str | None = None
@@ -166,7 +189,8 @@ async def broadcast_session_event(session_id: str, payload: dict) -> None:
 
 
 GOODBYE_RE = re.compile(
-    r"(नमस्कार|namaskar|alvida|\bbye\b|\bgoodbye\b|din shubh ho|have a (?:great|good|nice) day)",
+    r"(नमस्कार|अलविदा|दिन (?:शुभ|अच्छा) हो|namaskar|alvida|din (?:shubh|accha|achha) ho|"
+    r"\bbye\b|\bgoodbye\b|have a (?:great|good|nice) day)",
     re.IGNORECASE,
 )
 
@@ -256,7 +280,12 @@ class TranscriptObserver(BaseObserver):
                         "timestamp": entry.timestamp,
                     }
                 )
-                if len(self._session.transcript) > 1 and GOODBYE_RE.search(entry.text):
+                # "धन्यवाद, और कुछ?" thanks the caller but still asks something.
+                if (
+                    len(self._session.transcript) > 1
+                    and GOODBYE_RE.search(entry.text)
+                    and "?" not in entry.text
+                ):
                     self._pending_hangup = True
 
         elif isinstance(frame, UserStartedSpeakingFrame):
@@ -301,6 +330,35 @@ async def _over_budget(settings: CalleySettings) -> bool:
     return await budget_exceeded(settings.openrouter_api_key, settings.openrouter_budget_usd)
 
 
+# A factual support call: low temperature keeps the agent on its facts. Brevity comes
+# from the prompt; the token cap only stops a runaway reply, and Devanagari costs
+# more tokens per word.
+_TEMPERATURE = 0.3
+_MAX_TOKENS = 200
+
+
+class CallSettings(BaseModel):
+    """Per-agent call handling, stored as ``AgentSession.call_settings``."""
+
+    # Seconds of caller silence before each nudge; after the last nudge the agent
+    # says ``hangup_message`` and ends the call.
+    idle_timeout_secs: float = Field(default=7.0, ge=3, le=60)
+    nudge_messages: list[str] = Field(default_factory=lambda: ["हेलो, आवाज़ आ रही है?"])
+    hangup_message: str = "लगता है line में दिक्कत है, मैं बाद में call करता हूँ। धन्यवाद।"
+    max_call_minutes: float = Field(default=10, ge=1, le=60)
+    max_call_message: str = "हमारा समय पूरा हो गया, team आपसे आगे बात कर लेगी। धन्यवाद।"
+    tts_pace: float = Field(default=0.95, ge=0.5, le=2.0)
+    ambience_volume: float = Field(default=0.03, ge=0, le=0.2)
+
+
+def _call_settings(session: AgentSession) -> CallSettings:
+    try:
+        return CallSettings(**session.call_settings)
+    except ValidationError:
+        logger.warning(f"Invalid call settings on {session.session_id}; using defaults")
+        return CallSettings()
+
+
 def _build_llm(settings: CalleySettings, model_name: str, system_instruction: str):
     # With an OpenRouter key, sessions saved with a bare Gemini/OpenAI model name
     # run on the configured OpenRouter default instead.
@@ -315,7 +373,8 @@ def _build_llm(settings: CalleySettings, model_name: str, system_instruction: st
             settings=OpenRouterLLMService.Settings(
                 model=model_name,
                 system_instruction=system_instruction,
-                max_tokens=150,
+                max_tokens=_MAX_TOKENS,
+                temperature=_TEMPERATURE,
             ),
         )
     if model_name.startswith("gemini"):
@@ -326,8 +385,8 @@ def _build_llm(settings: CalleySettings, model_name: str, system_instruction: st
             settings=GoogleLLMService.Settings(
                 model=model_name,
                 system_instruction=system_instruction,
-                max_tokens=130,
-                temperature=0.85,
+                max_tokens=_MAX_TOKENS,
+                temperature=_TEMPERATURE,
             ),
         )
     if not settings.openai_api_key:
@@ -337,7 +396,8 @@ def _build_llm(settings: CalleySettings, model_name: str, system_instruction: st
         settings=OpenAILLMService.Settings(
             model=model_name,
             system_instruction=system_instruction,
-            max_tokens=150,
+            max_tokens=_MAX_TOKENS,
+            temperature=_TEMPERATURE,
         ),
     )
 
@@ -361,6 +421,169 @@ def _default_instructions() -> str:
     )
 
 
+def _customer_context(session: AgentSession) -> CustomerContext:
+    return CustomerContext(
+        lead_id=session.session_id,
+        name=session.customer_name,
+        amount_inr=session.amount_inr,
+        due_date=session.due_date,
+        goal=session.goal,
+    )
+
+
+def variable_values(session: AgentSession) -> dict[str, str]:
+    """Values for ``{key}`` placeholders in the prompt and opening line."""
+    customer = _customer_context(session)
+    values = {
+        "user_name": customer.name or "there",
+        "customer_name": customer.name or "there",
+        "agent_name": customer.agent_name,
+        "company_name": customer.company_name,
+    }
+    for variable in session.input_variables:
+        if variable.get("key"):
+            values[variable["key"]] = str(variable.get("value", ""))
+    return values
+
+
+def build_call_instruction(session: AgentSession) -> str:
+    """Build the system instruction for a free-form call.
+
+    The agent owner's instructions come first, then the facts the agent may state,
+    the links it can send, the voice and truth rules every agent follows, and the
+    details of this call.
+    """
+    customer = _customer_context(session)
+    values = variable_values(session)
+    if session.instructions.strip():
+        details = [f"- Name: {customer.name}"]
+        if session.phone_number:
+            details.append(f"- Phone: {session.phone_number}")
+        if customer.goal:
+            details.append(f"- Goal: {customer.goal}")
+        if customer.amount_inr is not None:
+            details.append(f"- Amount (INR): {customer.amount_inr}")
+        if customer.due_date:
+            details.append(f"- Date: {customer.due_date}")
+        details += [
+            f"- {v['key']}: {v.get('value', '')}"
+            for v in session.input_variables
+            if v.get("key") and v.get("send_to_llm", True)
+        ]
+        parts = [render(session.instructions, values)]
+        if session.knowledge.strip():
+            parts.append(f"{FACTS_HEADING}\n{render(session.knowledge.strip(), values)}")
+        links = [link for link in session.links if link.get("name") and link.get("url")]
+        if links:
+            parts.append(
+                "Links you can send with a message tool (by name; never read a link aloud):\n"
+                + "\n".join(f"- {link['name']}: {link.get('description', '')}" for link in links)
+            )
+        parts += [VOICE_EXECUTION_RULES, "Call details:\n" + "\n".join(details)]
+        instruction = "\n\n".join(parts)
+    else:
+        instruction = build_system_instruction(customer)
+    context = INBOUND_CALL_CONTEXT if session.direction == "inbound" else OUTBOUND_CALL_CONTEXT
+    return instruction + "\n\n" + context.format(name=customer.name or "the customer")
+
+
+def _signature(secret: str, body: bytes) -> str:
+    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+async def _post_webhook(url: str, secret: str, payload: dict, timeout: float) -> httpx.Response:
+    body = json.dumps(payload, ensure_ascii=False, default=str).encode()
+    headers = {"content-type": "application/json"}
+    if secret:
+        headers["x-calley-signature"] = _signature(secret, body)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        return await client.post(url, content=body, headers=headers)
+
+
+async def _run_on_start_hook(session: AgentSession) -> None:
+    """Fetch per-call variables from the owner's system before the agent speaks.
+
+    The hook gets the call's phone number and direction and may answer with a flat
+    JSON object; its keys become input variables for this call.
+    """
+    url = (session.webhooks or {}).get("on_start_url", "").strip()
+    if not url:
+        return
+    try:
+        resp = await _post_webhook(
+            url,
+            session.webhooks.get("secret", ""),
+            {
+                "event": "call.starting",
+                "session_id": session.session_id,
+                "phone_number": session.phone_number,
+                "direction": session.direction,
+                "variables": {
+                    v["key"]: v.get("value") for v in session.input_variables if v.get("key")
+                },
+            },
+            timeout=3.0,
+        )
+        data = resp.json() if resp.status_code < 400 else {}
+    except Exception as exc:
+        logger.warning(f"on_start hook failed for {session.session_id}: {exc}")
+        return
+    if not isinstance(data, dict):
+        return
+    existing = {v.get("key"): v for v in session.input_variables}
+    for key, value in data.items():
+        if not isinstance(value, (str, int, float, bool)) or not re.fullmatch(
+            r"[a-zA-Z_]\w*", str(key)
+        ):
+            continue
+        if key in existing:
+            existing[key]["value"] = str(value)
+        else:
+            session.input_variables.append({"key": key, "value": str(value), "send_to_llm": True})
+
+
+async def _run_on_end_hook(
+    session: AgentSession, call_transcript: list, duration_secs: int
+) -> None:
+    url = (session.webhooks or {}).get("on_end_url", "").strip()
+    if not url:
+        return
+    payload = {
+        "event": "call.ended",
+        "session_id": session.session_id,
+        "call_sid": session.call_sid,
+        "phone_number": session.phone_number,
+        "direction": session.direction,
+        "duration_secs": duration_secs,
+        "summary": session.summary,
+        "outputs": session.outputs,
+        "goal_achieved": session.goal_achieved,
+        "captured_details": session.captured_details,
+        "tool_log": session.tool_log,
+        "transcript": [t.model_dump() for t in call_transcript],
+    }
+    for attempt in range(3):
+        try:
+            resp = await _post_webhook(url, session.webhooks.get("secret", ""), payload, 10.0)
+            if resp.status_code < 500:
+                return
+        except Exception as exc:
+            logger.warning(f"on_end hook attempt {attempt + 1} failed: {exc}")
+        await asyncio.sleep(2**attempt)
+
+
+async def _publish_captured(session: AgentSession) -> None:
+    session_store.save_session(session)
+    await broadcast_session_event(
+        session.session_id,
+        {
+            "type": "details_updated",
+            "customer_name": session.customer_name,
+            "captured_details": session.captured_details,
+        },
+    )
+
+
 async def _run_pipeline_session(
     *,
     websocket: WebSocket,
@@ -371,40 +594,30 @@ async def _run_pipeline_session(
 ) -> None:
     settings = CalleySettings()
     language = _resolve_language(session.language)
-    customer = CustomerContext(
-        lead_id=session.session_id,
-        name=session.customer_name,
-        amount_inr=session.amount_inr,
-        due_date=session.due_date,
-        goal=session.goal,
-    )
-    rendered_instructions = (
-        session.instructions.replace("{user_name}", customer.name or "there")
-        .replace("{agent_name}", customer.agent_name)
-        .replace("{company_name}", customer.company_name)
-    )
-    system_instruction = (
-        f"{rendered_instructions}\n\n"
-        f"{VOICE_EXECUTION_RULES}\n\n"
-        f"Customer details:\n"
-        f"- Name: {customer.name}\n"
-        + (f"- Phone: {session.phone_number}\n" if session.phone_number else "")
-        + (f"- Goal: {customer.goal}\n" if customer.goal else "")
-        + (f"- Amount (INR): {customer.amount_inr}\n" if customer.amount_inr is not None else "")
-        + (f"- Date: {customer.due_date}\n" if customer.due_date else "")
-        if session.instructions.strip()
-        else build_system_instruction(customer)
-    )
+    call_settings = _call_settings(session)
+    call_started = time.monotonic()
+    transcript_start = len(session.transcript)
+    # Captured details, tool log and analysis describe the latest call only.
+    session.captured_details = {}
+    session.tool_log = []
+    session.outputs = {}
+    session.goal_achieved = None
+    session.summary = ""
+    await _run_on_start_hook(session)
+    customer = _customer_context(session)
     inbound = session.direction == "inbound"
     if not inbound and session.opening_line in (*LEGACY_OPENING_LINES, ""):
         session.opening_line = OUTBOUND_OPENING_LINE
-    system_instruction += "\n\n" + (
-        INBOUND_CALL_CONTEXT if inbound else OUTBOUND_CALL_CONTEXT
-    ).format(
-        name=customer.name or "the customer",
-        company_name=customer.company_name,
-        goal=customer.goal or "follow up",
-    )
+    system_instruction = build_call_instruction(session)
+    flow: SignupFollowupFlow | None = None
+    if session.flow == SIGNUP_FOLLOWUP and not inbound:
+        flow = SignupFollowupFlow(
+            customer_name=customer.name,
+            knowledge=load_knowledge(session.knowledge),
+            captured=session.captured_details,
+            on_captured=lambda: _publish_captured(session),
+        )
+        system_instruction = flow.role_message()
 
     store = CallStateStore(settings.redis_url)
     await store.connect()
@@ -414,80 +627,37 @@ async def _run_pipeline_session(
         params=FastAPIWebsocketParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
-            audio_out_mixer=OfficeAmbienceMixer(volume=0.03),
+            audio_out_mixer=(
+                OfficeAmbienceMixer(volume=call_settings.ambience_volume)
+                if call_settings.ambience_volume > 0
+                else None
+            ),
             serializer=serializer,
         ),
     )
 
+    # codemix keeps English words in Latin script ("demo", "upload"), which the LLM
+    # reads far better than the same words transliterated into Devanagari.
     stt = SarvamSTTService(
         api_key=settings.sarvam_api_key,
         sample_rate=sample_rate,
+        mode="codemix",
         settings=SarvamSTTService.Settings(
             model=session.stt_model,
             language=language,
         ),
     )
 
-    async def save_customer_details(
-        params,
-        name: str = "",
-        email: str = "",
-        notes: str = "",
-    ):
-        """Save customer contact details collected during the call.
-
-        Args:
-            name: Customer's full name if provided.
-            email: Customer's email address if provided.
-            notes: Brief summary of their requirement or inquiry.
-        """
-        if name.strip():
-            session.customer_name = name.strip()
-            session.captured_details["name"] = name.strip()
-        if email.strip():
-            session.captured_details["email"] = email.strip()
-        if notes.strip():
-            session.captured_details["notes"] = notes.strip()
-        session_store.save_session(session)
-        await broadcast_session_event(
-            session.session_id,
-            {
-                "type": "details_updated",
-                "customer_name": session.customer_name,
-                "captured_details": session.captured_details,
-            },
-        )
-        await _save_customer_details(params, name=name, email=email, notes=notes)
-
-    async def schedule_callback(params, lead_id: str, preferred_time: str):
-        """Schedule a callback for the customer at their requested time.
-
-        Args:
-            lead_id: The CRM lead identifier for the current call.
-            preferred_time: Requested date/time in natural language or ISO format.
-        """
-        session.captured_details["callback_time"] = preferred_time
-        session_store.save_session(session)
-        await broadcast_session_event(
-            session.session_id,
-            {
-                "type": "details_updated",
-                "customer_name": session.customer_name,
-                "captured_details": session.captured_details,
-            },
-        )
-        await _schedule_callback(params, lead_id=lead_id, preferred_time=preferred_time)
-
     llm = _build_llm(settings, session.llm_model, system_instruction)
-    llm.register_direct_function(send_payment_link)
-    llm.register_direct_function(schedule_callback)
-    llm.register_direct_function(transfer_to_human)
-    llm.register_direct_function(save_customer_details)
-    llm.register_direct_function(end_call)
-    mcp_tools = await load_sarvam_mcp_tools(settings)
+    # A flow registers each stage's own tools as the call moves through it.
+    free_form_tools: list = []
+    if flow is None:
+        runtime = ToolRuntime(
+            session=session, settings=settings, on_captured=lambda: _publish_captured(session)
+        )
+        free_form_tools = runtime.schemas() + await load_sarvam_mcp_tools(settings)
 
     echo_gate = EchoGateProcessor(tail_secs=0.4)
-    guard = OutputGuardProcessor()
 
     tts = SarvamTTSService(
         api_key=settings.sarvam_api_key,
@@ -497,7 +667,7 @@ async def _run_pipeline_session(
             voice=_session_voice(session, settings),
             language=language,
             min_buffer_size=30,
-            pace=0.95,
+            pace=call_settings.tts_pace,
             enable_preprocessing=True,
         ),
     )
@@ -505,18 +675,13 @@ async def _run_pipeline_session(
     # Each call is a new conversation: earlier calls stay in the saved transcript for
     # the console, but the model only sees this call.
     initial_messages: list[dict] = []
-    context = LLMContext(
-        messages=initial_messages,
-        tools=[
-            send_payment_link,
-            schedule_callback,
-            transfer_to_human,
-            save_customer_details,
-            end_call,
-            *mcp_tools,
-        ],
+    context = (
+        LLMContext(messages=initial_messages, tools=free_form_tools)
+        if free_form_tools
+        else LLMContext(messages=initial_messages)
     )
-    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+    guard = OutputGuardProcessor(context=context)
+    aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(
@@ -533,15 +698,21 @@ async def _run_pipeline_session(
             # confirms the thought is complete, so Hindi fillers ("लाइक", "जो", "मतलब")
             # keep the turn open instead of drawing a new question.
             user_turn_strategies=FilterIncompleteUserTurnStrategies(
-                start=[VADUserTurnStartStrategy(enable_interruptions=False)],
+                # A new turn needs a transcribed word and cancels the reply still being
+                # prepared, so a caller speaking in pieces gets one answer, not one per
+                # piece. While the bot speaks it takes three words, so "हाँ जी" doesn't
+                # cut it off.
+                start=[MinWordsUserTurnStartStrategy(min_words=3)],
                 stop=[TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3())],
                 config=UserTurnCompletionConfig(
                     incomplete_short_timeout=3.0,
                     incomplete_long_timeout=6.0,
                 ),
             ),
+            user_idle_timeout=call_settings.idle_timeout_secs,
         ),
     )
+    user_aggregator, assistant_aggregator = aggregators
 
     pipeline = Pipeline(
         [
@@ -585,6 +756,47 @@ async def _run_pipeline_session(
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
 
+    flow_manager = (
+        FlowManager(
+            worker=worker,
+            llm=llm,
+            context_aggregator=aggregators,
+            transport=transport,
+            global_functions=flow.global_functions(),
+        )
+        if flow is not None
+        else None
+    )
+
+    idle_checks = 0
+
+    @user_aggregator.event_handler("on_user_turn_started")
+    async def on_user_turn_started(aggregator, strategy):
+        nonlocal idle_checks
+        idle_checks = 0
+
+    @user_aggregator.event_handler("on_user_turn_idle")
+    async def on_user_turn_idle(aggregator):
+        nonlocal idle_checks
+        nudges = [m for m in call_settings.nudge_messages if m.strip()]
+        if idle_checks < len(nudges):
+            await worker.queue_frames([TTSSpeakFrame(text=nudges[idle_checks])])
+            idle_checks += 1
+            return
+        logger.info(f"Ending silent call session_id={session.session_id}")
+        goodbye = TTSSpeakFrame(text=call_settings.hangup_message)
+        goodbye.interruptible = False
+        await worker.queue_frames([goodbye, EndFrame()])
+
+    async def end_at_time_limit() -> None:
+        await asyncio.sleep(call_settings.max_call_minutes * 60)
+        logger.info(f"Call reached its time limit session_id={session.session_id}")
+        goodbye = TTSSpeakFrame(text=call_settings.max_call_message)
+        goodbye.interruptible = False
+        await worker.queue_frames([goodbye, EndFrame()])
+
+    time_limit = asyncio.create_task(end_at_time_limit())
+
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info(f"Call connected session_id={session.session_id}")
@@ -596,9 +808,12 @@ async def _run_pipeline_session(
         await broadcast_session_event(
             session.session_id, {"type": "call_status", "status": "connected"}
         )
-        opening = (
-            (session.opening_line or "").replace("{user_name}", customer.name or "there").strip()
-        )
+        opening = render(session.opening_line or "", variable_values(session)).strip()
+        if flow_manager is not None:
+            # With no opening line, the first stage greets the caller itself.
+            await flow_manager.initialize(flow.initial_node(greet=not opening))
+            if not opening:
+                return
         if opening:
             context.add_message({"role": "assistant", "content": opening})
             entry = TranscriptEntry(role="assistant", text=opening)
@@ -640,12 +855,22 @@ async def _run_pipeline_session(
     except asyncio.CancelledError:
         pass
     finally:
+        time_limit.cancel()
         session.call_status = "ended"
-        if session.transcript:
-            summary = await generate_call_summary(settings, session)
-            if summary:
-                session.summary = summary
+        call_transcript = session.transcript[transcript_start:]
+        if call_transcript:
+            analysis = await analyze_call(
+                settings, session.model_copy(update={"transcript": call_transcript})
+            )
+            session.summary = analysis.get("summary", "")
+            session.outputs = {
+                **analysis.get("outputs", {}),
+                "flags": analysis.get("flags", {}),
+                "open_questions": analysis.get("open_questions", []),
+            }
+            session.goal_achieved = analysis.get("goal_achieved")
         session_store.save_session(session)
+        await _run_on_end_hook(session, call_transcript, int(time.monotonic() - call_started))
         await broadcast_session_event(
             session.session_id, {"type": "call_status", "status": "ended"}
         )
@@ -656,6 +881,9 @@ async def _run_pipeline_session(
                     "type": "call_summary",
                     "summary": session.summary,
                     "captured_details": session.captured_details,
+                    "outputs": session.outputs,
+                    "goal_achieved": session.goal_achieved,
+                    "tool_log": session.tool_log,
                 },
             )
         await store.close()
@@ -677,6 +905,9 @@ async def get_config():
     return {
         "default_opening_line": OUTBOUND_OPENING_LINE,
         "default_instructions": _default_instructions(),
+        "default_call_settings": CallSettings().model_dump(),
+        "default_tools": default_tools(),
+        "whatsapp_ready": bool(CalleySettings().twilio_whatsapp_from),
         "languages": [
             {"code": "hi-IN", "label": "Hindi (hi-IN)"},
             {"code": "en-IN", "label": "English India (en-IN)"},
@@ -746,6 +977,15 @@ async def create_session(req: CreateSessionRequest):
         amount_inr=req.amount_inr,
         due_date=req.due_date,
         goal=req.goal,
+        flow=req.flow,
+        knowledge=req.knowledge,
+        input_variables=req.input_variables,
+        output_variables=req.output_variables,
+        goal_rule=req.goal_rule,
+        tools=req.tools if req.tools is not None else default_tools(),
+        links=req.links,
+        call_settings=req.call_settings,
+        webhooks=req.webhooks,
         language=req.language,
         stt_model=req.stt_model,
         tts_model=req.tts_model,
@@ -770,9 +1010,70 @@ async def update_session(session_id: str, req: UpdateSessionRequest):
     session = session_store.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    for field_name, value in req.model_dump(exclude_unset=True).items():
+    updates = req.model_dump(exclude_unset=True)
+    try:
+        if updates.get("tools") is not None:
+            updates["tools"] = [tool.model_dump() for tool in parse_tools(updates["tools"])]
+        if updates.get("call_settings") is not None:
+            updates["call_settings"] = CallSettings(**updates["call_settings"]).model_dump()
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for field_name, value in updates.items():
         setattr(session, field_name, value)
     return session_store.save_session(session).model_dump()
+
+
+class ToolTestRequest(BaseModel):
+    """A tool to try from the console, with sample arguments."""
+
+    tool: dict
+    args: dict = Field(default_factory=dict)
+    dry_run: bool = True
+    # Unsaved values from the console, used in place of the saved ones.
+    input_variables: list[dict] | None = None
+    links: list[dict] | None = None
+    phone_number: str | None = None
+
+
+@app.post("/api/sessions/{session_id}/tools/test")
+async def test_tool(session_id: str, req: ToolTestRequest):
+    """Run one tool outside a call: a dry run shows the request, otherwise it runs for real."""
+    session = session_store.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        tool = ToolConfig(**req.tool)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    missing = [p.name for p in tool.params if p.required and p.name not in req.args]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Missing test values: {', '.join(missing)}")
+    trial = session.model_copy(deep=True)
+    if req.input_variables is not None:
+        trial.input_variables = req.input_variables
+    if req.links is not None:
+        trial.links = req.links
+    if req.phone_number:
+        trial.phone_number = req.phone_number
+    runtime = ToolRuntime(session=trial, settings=CalleySettings())
+    started = time.monotonic()
+    try:
+        output = await asyncio.wait_for(
+            runtime.execute(tool, req.args, dry_run=req.dry_run), timeout=tool.timeout_secs
+        )
+    except (TimeoutError, ToolError, httpx.HTTPError) as exc:
+        return {
+            "ok": False,
+            "error": "Timed out" if isinstance(exc, asyncio.TimeoutError) else str(exc),
+            "agent_would_say": tool.failure_message.strip() or DEFAULT_FAILURE_NOTE,
+            "latency_ms": int((time.monotonic() - started) * 1000),
+        }
+    return {
+        "ok": True,
+        "output": output,
+        "agent_instruction": runtime.result_note(tool, req.args, output),
+        "latency_ms": int((time.monotonic() - started) * 1000),
+    }
 
 
 @app.delete("/api/sessions/{session_id}")
@@ -846,6 +1147,7 @@ async def twilio_incoming(request: Request):
             call_status="inbound",
             direction="inbound",
             goal="inbound inquiry: find out why they called and help",
+            flow="",
         )
     )
     host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")

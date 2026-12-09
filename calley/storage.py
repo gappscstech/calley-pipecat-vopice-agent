@@ -57,6 +57,30 @@ class AgentSession(BaseModel):
     amount_inr: int | None = None
     due_date: str | None = None
     goal: str = "recent signup follow-up"
+    # Structured call flow from ``calley.flow``; "" runs a free-form call on ``instructions``.
+    flow: str = ""
+    # Facts the agent may state; a flow without them uses ``calley/knowledge/calley.md``.
+    knowledge: str = ""
+    # Per-call data, {"key", "value", "send_to_llm"}; "{key}" works in the prompt,
+    # opening line and tool templates.
+    input_variables: list[dict[str, Any]] = Field(default_factory=list)
+    # Data extracted from the transcript after the call, {"name", "type", "options",
+    # "description"}, and the rule that decides whether the call met its goal,
+    # {"variable", "value"}.
+    output_variables: list[dict[str, Any]] = Field(default_factory=list)
+    goal_rule: dict[str, Any] = Field(default_factory=dict)
+    # ``calley.tool_runtime.ToolConfig`` dicts; None means the default tool set.
+    tools: list[dict[str, Any]] | None = None
+    # Named links the agent can send, {"name", "url", "description"}.
+    links: list[dict[str, Any]] = Field(default_factory=list)
+    # Silence nudges, length limit and audio; see ``CallSettings`` in web_server.
+    call_settings: dict[str, Any] = Field(default_factory=dict)
+    # {"on_start_url", "on_end_url", "secret"}.
+    webhooks: dict[str, Any] = Field(default_factory=dict)
+    # Results of the last call.
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    goal_achieved: bool | None = None
+    tool_log: list[dict[str, Any]] = Field(default_factory=list)
     language: str = "hi-IN"
     stt_model: str = "saaras:v4"
     tts_model: str = "bulbul:v4-flash"

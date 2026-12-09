@@ -107,7 +107,7 @@
     .workspace {
       flex: 1;
       display: grid;
-      grid-template-columns: 240px minmax(0, 1fr) minmax(0, 1.15fr);
+      grid-template-columns: 240px minmax(0, 1.25fr) minmax(0, 1fr);
       min-height: 0;
     }
 
@@ -545,6 +545,245 @@
       color: var(--accent);
       margin-bottom: 6px;
     }
+    /* Agent builder */
+    .tabs {
+      display: flex;
+      gap: 2px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .tab {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 11px 10px 9px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab:hover { color: var(--ink); }
+    .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+    .tab-count {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-tertiary);
+      margin-left: 2px;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    textarea.tall { min-height: 300px; }
+    textarea.short { min-height: 80px; }
+    textarea.code, input.code { font-family: var(--font-mono); font-size: 12px; }
+    #knowledge { min-height: 120px; }
+    .hint { font-weight: 400; color: var(--ink-tertiary); margin-left: 4px; }
+    .note { font-size: 12px; color: var(--ink-tertiary); line-height: 1.5; margin: 0 0 12px; }
+    h3.sub {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-secondary);
+      margin: 20px 0 10px;
+    }
+    h3.sub:first-child { margin-top: 0; }
+    h3.sub .hint { text-transform: none; letter-spacing: 0; font-size: 12px; }
+    .btn-ghost { border-style: dashed; background: transparent; color: var(--ink-secondary); }
+    .btn-sm { font-size: 11.5px; padding: 4px 9px; }
+    .btn-danger { color: var(--danger); }
+    .btn-danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+    .rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+    .row {
+      display: grid;
+      gap: 8px;
+      align-items: center;
+      padding: 8px;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .row.in-var { grid-template-columns: 1fr 1.4fr auto auto; }
+    .row.out-var { grid-template-columns: 1fr 110px 1.6fr auto; }
+    .row.out-var .options { grid-column: 1 / -1; }
+    .row.link { grid-template-columns: 0.8fr 1.4fr 1.2fr auto; }
+    .row.param { grid-template-columns: 1fr 100px 1.6fr auto auto; background: var(--surface); }
+    .row.param .options { grid-column: 1 / -1; }
+    .row input, .row select { padding: 6px 9px; font-size: 12.5px; }
+    .check {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      margin: 0;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .check input { width: auto; margin: 0; }
+    .icon-btn {
+      border: none;
+      background: none;
+      color: var(--ink-tertiary);
+      font-size: 16px;
+      line-height: 1;
+      padding: 4px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .icon-btn:hover { color: var(--danger); background: var(--danger-soft); }
+    .empty-rows { font-size: 12px; color: var(--ink-tertiary); padding: 6px 0; }
+    input[type="range"] { padding: 0; border: none; box-shadow: none; accent-color: var(--accent); }
+    .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .add-menu { position: relative; flex-shrink: 0; }
+    .menu {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      z-index: 10;
+      width: 290px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      box-shadow: 0 8px 24px rgba(22, 22, 20, 0.12);
+      padding: 4px;
+    }
+    .menu.open { display: block; }
+    .menu button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      background: none;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-family: var(--font-sans);
+    }
+    .menu button:hover { background: var(--surface-hover); }
+    .menu b { display: block; font-size: 12.5px; color: var(--ink); }
+    .menu span { font-size: 11.5px; color: var(--ink-tertiary); }
+    .tool-card {
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      margin-bottom: 10px;
+      background: var(--surface);
+    }
+    .tool-card.disabled .tool-head { opacity: 0.55; }
+    .tool-card.invalid { border-color: var(--danger); }
+    .tool-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+    .tool-head .tool-title { flex: 1; min-width: 0; }
+    .tool-name { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: var(--ink); }
+    .tool-desc {
+      font-size: 11.5px;
+      color: var(--ink-tertiary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      background: var(--surface-muted);
+      color: var(--ink-secondary);
+      white-space: nowrap;
+    }
+    .badge.mock { background: var(--warn-soft); color: var(--warn); }
+    .badge.ok { background: var(--live-soft); color: var(--live); }
+    .badge.fail { background: var(--danger-soft); color: var(--danger); }
+    .switch { position: relative; width: 30px; height: 17px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch span {
+      position: absolute;
+      inset: 0;
+      background: var(--border-strong);
+      border-radius: 99px;
+      transition: background 0.15s;
+      cursor: pointer;
+    }
+    .switch span::after {
+      content: "";
+      position: absolute;
+      width: 13px;
+      height: 13px;
+      left: 2px;
+      top: 2px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform 0.15s;
+    }
+    .switch input:checked + span { background: var(--live); }
+    .switch input:checked + span::after { transform: translateX(13px); }
+    .switch input:focus-visible + span { box-shadow: 0 0 0 3px rgba(22, 22, 20, 0.15); }
+    .tool-body { display: none; border-top: 1px solid var(--border); padding: 12px; }
+    .tool-card.open .tool-body { display: block; }
+    .tool-section {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-tertiary);
+      margin: 16px 0 8px;
+    }
+    .tool-section:first-child { margin-top: 0; }
+    .tool-test {
+      margin-top: 14px;
+      padding: 10px;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .test-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+    .test-result {
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .test-result:empty { display: none; }
+    .error-banner {
+      display: none;
+      margin: 0 0 12px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      color: var(--danger);
+      background: var(--danger-soft);
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      white-space: pre-wrap;
+    }
+    .error-banner.visible { display: block; }
+    .save-status.error { color: var(--danger); }
+    .result-block { margin-top: 10px; white-space: normal; }
+    .result-block table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .result-block td { padding: 3px 6px 3px 0; vertical-align: top; border-top: 1px solid var(--border); }
+    .result-block td:first-child { font-family: var(--font-mono); color: var(--ink-secondary); width: 40%; }
+    .result-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-tertiary);
+      margin-bottom: 4px;
+    }
+    .summary-card { max-height: 320px; }
   </style>
 </head>
 <body>
@@ -570,81 +809,147 @@
       <div class="pane-body" id="sessionList"></div>
     </aside>
 
-    <!-- Middle: Instructions & Configuration -->
-    <section class="pane">
+    <!-- Middle: Agent builder -->
+    <section class="pane builder">
       <div class="pane-head">
-        <span class="pane-title">Instructions &amp; Context</span>
+        <span class="pane-title">Agent Builder</span>
         <div>
           <span class="save-status" id="saveToast"></span>
-          <button class="btn" id="resetPromptBtn">Reset</button>
+          <button class="btn" id="resetPromptBtn">Reset prompt</button>
           <button class="btn btn-primary" id="saveSessionBtn">Save</button>
         </div>
       </div>
+      <nav class="tabs" id="builderTabs">
+        <button class="tab active" data-tab="instructions">Instructions</button>
+        <button class="tab" data-tab="variables">Variables</button>
+        <button class="tab" data-tab="voice">Voice &amp; Model</button>
+        <button class="tab" data-tab="tools">Tools <span class="tab-count" id="toolCount"></span></button>
+        <button class="tab" data-tab="links">Links</button>
+        <button class="tab" data-tab="handling">Call Handling</button>
+      </nav>
       <div class="pane-body">
-        <div class="field-group">
-          <label for="sessionTitle">Session Title</label>
-          <input id="sessionTitle" type="text" placeholder="e.g. Payment Reminder — Rahul" />
+        <div class="error-banner" id="errorBanner"></div>
+        <!-- Instructions -->
+        <div class="tab-panel active" data-panel="instructions">
+          <div class="field-group">
+            <label for="sessionTitle">Agent name</label>
+            <input id="sessionTitle" type="text" placeholder="e.g. Payment Reminder — Rahul" />
+          </div>
+          <div class="field-group">
+            <label for="openingLine">Greeting <span class="hint">first line spoken · use {variables}</span></label>
+            <input id="openingLine" type="text" placeholder="नमस्ते {customer_name} जी, मैं राहुल, Calley से बोल रहा हूँ..." />
+          </div>
+          <div class="field-group">
+            <label for="instructions">Instructions <span class="hint">persona · objective · guardrails · steps</span></label>
+            <textarea id="instructions" class="tall" placeholder="# Persona&#10;# Objective&#10;# Guardrails&#10;# Steps"></textarea>
+          </div>
+          <div class="field-group">
+            <label for="knowledge">Facts the agent may state <span class="hint">prices, plans, policies — the agent states nothing else</span></label>
+            <textarea id="knowledge" placeholder="PRO plan: ₹2,400/month, 7-day free trial&#10;Support hours: 10 am – 7 pm, Mon–Sat"></textarea>
+          </div>
+          <p class="note">Every agent also follows Calley's built-in voice and truth rules: short spoken replies, no repeats, no invented facts, no claims without a tool result.</p>
         </div>
 
-        <div class="field-group">
-          <label for="openingLine">Opening Line (First Spoken Greeting)</label>
-          <input
-            id="openingLine"
-            type="text"
-            placeholder="Namaste, main Rahul, Calley se bol raha hoon. Aapne haal hi mein Calley pe signup kiya tha, uske baare mein do minute baat kar sakte hain?"
-          />
-        </div>
-
-        <div class="field-group">
-          <label for="instructions">Agent Instructions (System Prompt)</label>
-          <textarea id="instructions" placeholder="Define agent role, Hindi/Hinglish rules, and guardrails..."></textarea>
-        </div>
-
-        <hr class="section-divider" />
-
-        <div class="field-row">
-          <div>
-            <label for="customerName">Customer Name</label>
-            <input id="customerName" type="text" value="Customer" />
+        <!-- Variables -->
+        <div class="tab-panel" data-panel="variables">
+          <h3 class="sub">Call details</h3>
+          <div class="field-row">
+            <div><label for="customerName">Customer name</label><input id="customerName" type="text" value="Customer" /></div>
+            <div><label for="goal">Call purpose</label><input id="goal" type="text" value="recent signup follow-up" /></div>
           </div>
-          <div>
-            <label for="amountInr">Due Amount (INR)</label>
-            <input id="amountInr" type="number" placeholder="8450" />
+          <div class="field-row">
+            <div><label for="amountInr">Amount (INR)</label><input id="amountInr" type="number" placeholder="8450" /></div>
+            <div><label for="dueDate">Date</label><input id="dueDate" type="text" placeholder="10 December" /></div>
           </div>
-        </div>
 
-        <div class="field-row">
-          <div>
-            <label for="dueDate">Due Date</label>
-            <input id="dueDate" type="text" placeholder="10 December" />
-          </div>
-          <div>
-            <label for="goal">Call Goal</label>
-            <input id="goal" type="text" value="recent signup follow-up" />
-          </div>
-        </div>
+          <h3 class="sub">Input variables <span class="hint">use as {key} in greeting, instructions and tools</span></h3>
+          <div class="rows" id="inputVars"></div>
+          <button class="btn btn-ghost" id="addInputVar">+ Add variable</button>
 
-        <hr class="section-divider" />
+          <h3 class="sub">Output variables <span class="hint">extracted from the transcript after each call</span></h3>
+          <div class="rows" id="outputVars"></div>
+          <button class="btn btn-ghost" id="addOutputVar">+ Add output</button>
 
-        <div class="field-row">
-          <div>
-            <label for="language">Language</label>
-            <select id="language"></select>
-          </div>
-          <div>
-            <label for="ttsVoice">Sarvam Voice</label>
-            <select id="ttsVoice"></select>
+          <h3 class="sub">Call goal</h3>
+          <div class="field-row">
+            <div><label for="goalVariable">Achieved when output</label><select id="goalVariable"></select></div>
+            <div><label for="goalValue">equals</label><input id="goalValue" type="text" placeholder="yes" /></div>
           </div>
         </div>
 
-        <div class="field-row">
-          <div>
-            <label for="ttsModel">TTS Model</label>
-            <select id="ttsModel"></select>
+        <!-- Voice & model -->
+        <div class="tab-panel" data-panel="voice">
+          <div class="field-row">
+            <div><label for="language">Language</label><select id="language"></select></div>
+            <div><label for="ttsVoice">Voice</label><select id="ttsVoice"></select></div>
           </div>
-          <div>
-            <label for="llmModel">LLM Model</label>
-            <select id="llmModel"></select>
+          <div class="field-row">
+            <div><label for="ttsModel">Speech model</label><select id="ttsModel"></select></div>
+            <div><label for="llmModel">LLM</label><select id="llmModel"></select></div>
+          </div>
+          <div class="field-row">
+            <div>
+              <label for="ttsPace">Speaking speed <span class="hint" id="ttsPaceLabel"></span></label>
+              <input id="ttsPace" type="range" min="0.5" max="2" step="0.05" />
+            </div>
+            <div>
+              <label for="ambience">Background office sound <span class="hint" id="ambienceLabel"></span></label>
+              <input id="ambience" type="range" min="0" max="0.2" step="0.005" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Tools -->
+        <div class="tab-panel" data-panel="tools">
+          <div class="panel-head">
+            <p class="note">Tools are what the agent can actually do. It only says something happened after the tool returns.</p>
+            <div class="add-menu">
+              <button class="btn btn-primary" id="addToolBtn">+ Add tool</button>
+              <div class="menu" id="addToolMenu"></div>
+            </div>
+          </div>
+          <div id="toolList"></div>
+        </div>
+
+        <!-- Links -->
+        <div class="tab-panel" data-panel="links">
+          <p class="note">Named links the agent can send in a message as {link:name}. It never reads a link aloud and can't send a link that isn't here.</p>
+          <div class="rows" id="linkRows"></div>
+          <button class="btn btn-ghost" id="addLink">+ Add link</button>
+        </div>
+
+        <!-- Call handling -->
+        <div class="tab-panel" data-panel="handling">
+          <h3 class="sub">Silence</h3>
+          <div class="field-row">
+            <div><label for="idleTimeout">Nudge after (seconds)</label><input id="idleTimeout" type="number" min="3" max="60" step="1" /></div>
+            <div><label for="maxMinutes">Max call length (minutes)</label><input id="maxMinutes" type="number" min="1" max="60" step="1" /></div>
+          </div>
+          <div class="field-group">
+            <label for="nudges">Nudge messages <span class="hint">one per line, in order</span></label>
+            <textarea id="nudges" class="short"></textarea>
+          </div>
+          <div class="field-group">
+            <label for="hangupMessage">After the last nudge, say and hang up</label>
+            <input id="hangupMessage" type="text" />
+          </div>
+          <div class="field-group">
+            <label for="maxCallMessage">At max length, say and hang up</label>
+            <input id="maxCallMessage" type="text" />
+          </div>
+
+          <h3 class="sub">Webhooks</h3>
+          <div class="field-group">
+            <label for="onStartUrl">On start <span class="hint">POST before the greeting; reply with JSON to fill variables</span></label>
+            <input id="onStartUrl" type="url" placeholder="https://crm.example.com/calley/lookup" />
+          </div>
+          <div class="field-group">
+            <label for="onEndUrl">On end <span class="hint">POST transcript, summary, outputs, goal and tool log</span></label>
+            <input id="onEndUrl" type="url" placeholder="https://crm.example.com/calley/result" />
+          </div>
+          <div class="field-group">
+            <label for="webhookSecret">Signing secret <span class="hint">sent as x-calley-signature (HMAC-SHA256 of the body)</span></label>
+            <input id="webhookSecret" type="text" autocomplete="off" />
           </div>
         </div>
       </div>
@@ -686,6 +991,7 @@
       <div class="summary-card" id="summaryCard">
         <div class="summary-card-title">Call Summary</div>
         <div id="summaryBody"></div>
+        <div id="summaryExtra"></div>
       </div>
 
       <div class="usage-footer">
@@ -862,7 +1168,9 @@
         appendMessage(entry.role, entry.text, false, entry.timestamp);
       }
       showEmptyStateIfNeeded();
+      renderBuilder(session);
       renderSummary(session.summary || "");
+      renderCallResults(session);
       updateUsage(session.usage);
     }
 
@@ -891,6 +1199,7 @@
         tts_voice: els.ttsVoice.value,
         tts_model: els.ttsModel.value,
         llm_model: els.llmModel.value,
+        ...collectBuilderPayload(),
       };
     }
 
@@ -956,16 +1265,41 @@
     }
 
     async function saveCurrentSession() {
-      if (!currentSession) return;
-      const res = await fetch(`/api/sessions/${currentSession.session_id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(collectFormPayload()),
-      });
-      currentSession = await res.json();
-      els.saveToast.textContent = "Saved";
-      setTimeout(() => (els.saveToast.textContent = ""), 1800);
-      await refreshSessions();
+      if (!currentSession) return false;
+      const problems = builderProblems();
+      if (problems.length) {
+        showError("Fix before saving:\n" + problems.join("\n"));
+        els.saveToast.className = "save-status error";
+        els.saveToast.textContent = "Not saved";
+        return false;
+      }
+      els.saveToast.className = "save-status";
+      els.saveToast.textContent = "Saving…";
+      try {
+        const res = await fetch(`/api/sessions/${currentSession.session_id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(collectFormPayload()),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showError("Not saved:\n" + errorText(data.detail));
+          els.saveToast.className = "save-status error";
+          els.saveToast.textContent = "Not saved";
+          return false;
+        }
+        currentSession = data;
+        showError("");
+        els.saveToast.textContent = "Saved";
+        setTimeout(() => (els.saveToast.textContent = ""), 1800);
+        await refreshSessions();
+        return true;
+      } catch (err) {
+        showError(`Not saved: ${err.message}`);
+        els.saveToast.className = "save-status error";
+        els.saveToast.textContent = "Not saved";
+        return false;
+      }
     }
 
     function clearPlaybackQueue() {
@@ -1003,7 +1337,7 @@
     }
 
     async function startCall() {
-      await saveCurrentSession();
+      if (!(await saveCurrentSession())) return;
       audioCtx = new AudioContext({ sampleRate: 16000 });
       nextPlayTime = audioCtx.currentTime;
 
@@ -1090,6 +1424,7 @@
             updateUsage(msg.usage);
           } else if (msg.type === "call_summary") {
             renderSummary(msg.summary);
+            renderCallResults(msg);
             if (msg.captured_details?.name) els.customerName.value = msg.captured_details.name;
           }
         } catch (e) {
@@ -1156,13 +1491,14 @@
           updateUsage(msg.usage);
         } else if (msg.type === "call_summary") {
           renderSummary(msg.summary);
+          renderCallResults(msg);
           if (msg.captured_details?.name) els.customerName.value = msg.captured_details.name;
         }
       };
     }
 
     async function dialPhone() {
-      await saveCurrentSession();
+      if (!(await saveCurrentSession())) return;
       const phone = els.phoneNumber.value.trim();
       const provider = els.telephonyProvider.value;
       if (!phone) {
@@ -1196,6 +1532,7 @@
     els.newSessionBtn.onclick = createNewSession;
     els.saveSessionBtn.onclick = saveCurrentSession;
     els.resetPromptBtn.onclick = () => {
+      if (!confirm("Replace the greeting and instructions with the defaults?")) return;
       els.openingLine.value = config.default_opening_line || "";
       els.instructions.value = config.default_instructions;
     };
@@ -1210,6 +1547,541 @@
       a.click();
     };
 
+    // ---------- Agent builder ----------
+    const builder = { inputVars: [], outputVars: [], tools: [], links: [], openTools: new Set() };
+
+    const TOOL_TYPES = {
+      end_call: { label: "End call", blurb: "Say goodbye and hang up." },
+      record_follow_up: { label: "Record follow-up", blurb: "Note a task for the team after the call." },
+      schedule_callback: { label: "Schedule callback", blurb: "Save when the caller wants a call back." },
+      transfer_call: { label: "Transfer to a person", blurb: "Hand a live Twilio call to a phone number." },
+      send_message: { label: "Send SMS / WhatsApp", blurb: "Text the caller a message or link." },
+      http: { label: "Call an API", blurb: "Look up or update your own system over HTTP." },
+    };
+
+    const NEW_TOOL = {
+      end_call: () => ({ name: "end_call", description: "The caller said goodbye, or the conversation is complete.",
+        params: [{ name: "goodbye_message", type: "string", description: "A short goodbye, if you haven't said one.", required: false, options: [] }] }),
+      record_follow_up: () => ({ name: "record_follow_up", needs_confirmation: true,
+        description: "Note something the team must do after the call.",
+        params: [{ name: "request", type: "string", description: "What the team should do.", required: true, options: [] }],
+        result_template: "Tell the caller it is noted and the team will follow up." }),
+      schedule_callback: () => ({ name: "schedule_callback", needs_confirmation: true,
+        description: "The caller wants to be called back at a particular time.",
+        params: [{ name: "time", type: "string", description: "When to call back, in the caller's words.", required: true, options: [] }] }),
+      transfer_call: () => ({ name: "transfer_to_agent", needs_confirmation: true, transfer_number: "",
+        description: "The caller asks for a person, or needs help you can't give.",
+        pre_message: "ठीक है, मैं आपको हमारी team से जोड़ रहा हूँ।", params: [] }),
+      send_message: () => ({ name: "send_link", channel: "whatsapp", needs_confirmation: true,
+        description: "The caller agreed to receive the link on WhatsApp.",
+        message_template: "Hi {customer_name}, here is the link: {link:signup}", params: [],
+        result_template: "Tell the caller the message is sent." }),
+      http: () => ({ name: "check_status", http_method: "POST", http_url: "https://api.example.com/status",
+        http_headers: '{"Authorization": "Bearer YOUR_KEY"}', http_body: '{"phone": "{caller_number}", "query": "{query}"}',
+        description: "Look up the caller's status in our system.",
+        params: [{ name: "query", type: "string", description: "What to look up.", required: true, options: [] }] }),
+    };
+
+    function h(tag, attrs = {}, ...children) {
+      const el = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+        else if (k === "class") el.className = v;
+        else if (k === "value") el.value = v;
+        else if (k === "checked") el.checked = !!v;
+        else el.setAttribute(k, v === true ? "" : v);
+      }
+      for (const c of children.flat()) {
+        if (c === null || c === undefined || c === false) continue;
+        el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+      }
+      return el;
+    }
+
+    // Text/select input bound to obj[key].
+    function bind(obj, key, attrs = {}, onChange = null) {
+      const tag = attrs.tag || "input";
+      const el = h(tag, { ...attrs, tag: undefined, value: obj[key] ?? "" });
+      el.addEventListener("input", () => {
+        obj[key] = attrs.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+        if (onChange) onChange();
+      });
+      if (tag === "select") el.addEventListener("change", () => { obj[key] = el.value; if (onChange) onChange(); });
+      return el;
+    }
+    function bindSelect(obj, key, options, onChange = null) {
+      const el = h("select", {}, options.map(([v, l]) => h("option", { value: v }, l)));
+      el.value = obj[key] ?? options[0][0];
+      el.addEventListener("change", () => { obj[key] = el.value; if (onChange) onChange(); });
+      return el;
+    }
+    function bindCheck(obj, key, label, onChange = null) {
+      const box = h("input", { type: "checkbox", checked: !!obj[key] });
+      box.addEventListener("change", () => { obj[key] = box.checked; if (onChange) onChange(); });
+      return h("label", { class: "check" }, box, label);
+    }
+    function field(label, control, hint = "") {
+      return h("div", { class: "field-group" }, h("label", {}, label, hint ? h("span", { class: "hint" }, hint) : null), control);
+    }
+    function removeBtn(onclick, title = "Remove") {
+      return h("button", { class: "icon-btn", title, "aria-label": title, onclick }, "×");
+    }
+    function optionsInput(obj, placeholder) {
+      const el = h("input", { class: "options", placeholder, value: (obj.options || []).join(", ") });
+      el.addEventListener("input", () => {
+        obj.options = el.value.split(",").map((x) => x.trim()).filter(Boolean);
+      });
+      return el;
+    }
+    function emptyRows(text) { return h("div", { class: "empty-rows" }, text); }
+
+    // ----- Variables -----
+    function renderInputVars() {
+      const box = document.getElementById("inputVars");
+      box.innerHTML = "";
+      if (!builder.inputVars.length) box.appendChild(emptyRows("No variables. Add one, or fill them from the on-start webhook."));
+      builder.inputVars.forEach((v, i) => {
+        box.appendChild(h("div", { class: "row in-var" },
+          bind(v, "key", { placeholder: "key, e.g. plan_name", class: "code" }),
+          bind(v, "value", { placeholder: "value for this call" }),
+          bindCheck(v, "send_to_llm", "Agent sees it"),
+          removeBtn(() => { builder.inputVars.splice(i, 1); renderInputVars(); })));
+      });
+    }
+
+    function renderOutputVars() {
+      const box = document.getElementById("outputVars");
+      box.innerHTML = "";
+      if (!builder.outputVars.length) box.appendChild(emptyRows("No outputs. Add what you want filled in after each call, e.g. interested: yes / no / maybe."));
+      builder.outputVars.forEach((v, i) => {
+        const row = h("div", { class: "row out-var" },
+          bind(v, "name", { placeholder: "name, e.g. interested", class: "code" }, renderGoalOptions),
+          bindSelect(v, "type", [["string", "Text"], ["enum", "One of"]], () => { renderOutputVars(); renderGoalOptions(); }),
+          bind(v, "description", { placeholder: "What it means, for the extractor" }),
+          removeBtn(() => { builder.outputVars.splice(i, 1); renderOutputVars(); renderGoalOptions(); }));
+        if (v.type === "enum") row.appendChild(optionsInput(v, "Options, comma separated: yes, no, maybe"));
+        box.appendChild(row);
+      });
+    }
+
+    function renderGoalOptions() {
+      const sel = document.getElementById("goalVariable");
+      const current = sel.value || currentSession?.goal_rule?.variable || "";
+      sel.innerHTML = "";
+      sel.appendChild(h("option", { value: "" }, "No goal"));
+      for (const v of builder.outputVars) if (v.name) sel.appendChild(h("option", { value: v.name }, v.name));
+      sel.value = [...sel.options].some((o) => o.value === current) ? current : "";
+    }
+
+    // ----- Links -----
+    function renderLinks() {
+      const box = document.getElementById("linkRows");
+      box.innerHTML = "";
+      if (!builder.links.length) box.appendChild(emptyRows("No links yet."));
+      builder.links.forEach((l, i) => {
+        box.appendChild(h("div", { class: "row link" },
+          bind(l, "name", { placeholder: "name, e.g. signup", class: "code" }),
+          bind(l, "url", { placeholder: "https://…", type: "url" }),
+          bind(l, "description", { placeholder: "When to send it" }),
+          removeBtn(() => { builder.links.splice(i, 1); renderLinks(); })));
+      });
+    }
+
+    // ----- Tools -----
+    function toolProblems(tool) {
+      const p = [];
+      if (!/^[a-zA-Z_][\w-]{0,63}$/.test(tool.name || "")) p.push("Name: letters, digits, _ or -, starting with a letter.");
+      if (tool.enabled && builder.tools.filter((t) => t.enabled && t.name === tool.name).length > 1) p.push("Another enabled tool has this name.");
+      if (!(tool.description || "").trim()) p.push("Describe when the agent should use it.");
+      if (tool.enabled === false) return p;
+      for (const prm of tool.params || []) if (!/^[a-zA-Z_]\w{0,40}$/.test(prm.name || "")) p.push(`Parameter "${prm.name || "?"}": letters, digits and _ only.`);
+      if (tool.type === "transfer_call" && !tool.mock && !(tool.transfer_number || "").trim()) p.push("Set the number to transfer to.");
+      if (tool.type === "send_message" && !(tool.message_template || "").trim()) p.push("Write the message.");
+      if (tool.type === "http") {
+        if (!(tool.http_url || "").trim() && !tool.mock) p.push("Set the URL.");
+        for (const k of ["http_headers", "http_body"]) {
+          const raw = (tool[k] || "").trim();
+          if (raw) { try { JSON.parse(raw.replace(/\{[\w.:-]+\}/g, "0")); } catch { p.push(`${k === "http_headers" ? "Headers" : "Body"} must be JSON.`); } }
+        }
+      }
+      return p;
+    }
+
+    function refreshToolHeader(card, tool) {
+      card.classList.toggle("disabled", !tool.enabled);
+      const problems = toolProblems(tool);
+      card.classList.toggle("invalid", problems.length > 0);
+      card.querySelector(".tool-name").textContent = tool.name || "(unnamed)";
+      card.querySelector(".tool-desc").textContent = problems[0] || tool.description || "";
+      card.querySelector(".badge.mock").style.display = tool.mock ? "" : "none";
+      document.getElementById("toolCount").textContent = builder.tools.filter((t) => t.enabled).length;
+    }
+
+    function renderTools() {
+      const list = document.getElementById("toolList");
+      list.innerHTML = "";
+      if (!builder.tools.length) list.appendChild(emptyRows("No tools. The agent can only talk."));
+      builder.tools.forEach((tool, i) => list.appendChild(toolCard(tool, i)));
+      document.getElementById("toolCount").textContent = builder.tools.filter((t) => t.enabled).length;
+    }
+
+    function toolCard(tool, index) {
+      const key = tool.id || tool.name;
+      const card = h("div", { class: "tool-card" + (builder.openTools.has(key) ? " open" : "") });
+      let test = null;
+      const update = () => { refreshToolHeader(card, tool); test?.redraw(); };
+
+      const enabled = h("input", { type: "checkbox", checked: tool.enabled !== false, "aria-label": "Enabled" });
+      enabled.addEventListener("change", () => { tool.enabled = enabled.checked; update(); });
+      const sw = h("label", { class: "switch", onclick: (e) => e.stopPropagation() }, enabled, h("span"));
+
+      const head = h("div", { class: "tool-head", onclick: () => {
+          card.classList.toggle("open");
+          card.classList.contains("open") ? builder.openTools.add(key) : builder.openTools.delete(key);
+        } },
+        sw,
+        h("div", { class: "tool-title" }, h("div", { class: "tool-name" }), h("div", { class: "tool-desc" })),
+        h("span", { class: "badge mock" }, "mock"),
+        h("span", { class: "badge" }, TOOL_TYPES[tool.type]?.label || tool.type),
+        h("button", { class: "icon-btn", title: "Delete tool", "aria-label": "Delete tool", onclick: (e) => {
+          e.stopPropagation();
+          if (!confirm(`Delete tool "${tool.name}"?`)) return;
+          builder.tools.splice(index, 1);
+          renderTools();
+        } }, "×"));
+
+      const body = h("div", { class: "tool-body" });
+      body.append(
+        h("div", { class: "tool-section" }, "When to use"),
+        h("div", { class: "field-row" },
+          h("div", {}, h("label", {}, "Name", h("span", { class: "hint" }, "what the model calls")), bind(tool, "name", { class: "code" }, update)),
+          h("div", {}, h("label", {}, "Max uses per call", h("span", { class: "hint" }, "0 = no limit")),
+            bind(tool, "max_uses_per_call", { type: "number", min: 0, max: 20 }, update))),
+        field("Description", bind(tool, "description", { tag: "textarea", class: "short",
+          placeholder: "When the agent should use this tool. Be specific." }, update), "the agent decides from this"),
+        h("div", {}, bindCheck(tool, "needs_confirmation", "Ask the caller to confirm before using it", update)));
+
+      body.append(h("div", { class: "tool-section" }, "Parameters the agent fills in"), paramsEditor(tool, update));
+      body.append(h("div", { class: "tool-section" }, "What it does"), typeFields(tool, update));
+      body.append(
+        h("div", { class: "tool-section" }, "What the agent says"),
+        field("Before running", bind(tool, "pre_message", { placeholder: "Optional, spoken while it runs: एक second, मैं check करता हूँ।" }), "spoken word for word"),
+        field("After success", bind(tool, "result_template", { tag: "textarea", class: "short",
+          placeholder: "Optional guidance, e.g. Tell the caller the link is sent. Use {param} or response fields." }), "instruction to the agent"),
+        field("On failure", bind(tool, "failure_message", { placeholder: "Default: say it couldn't be done right now; never claim it worked" })),
+        h("div", { class: "field-row" },
+          h("div", {}, h("label", {}, "Timeout (seconds)"), bind(tool, "timeout_secs", { type: "number", min: 1, max: 30, step: 1 }, update)),
+          h("div", {})));
+
+      body.append(h("div", { class: "tool-section" }, "Testing"),
+        h("div", {}, bindCheck(tool, "mock", "Mock mode: don't call anything, return the mock result", () => { update(); mockBox.style.display = tool.mock ? "" : "none"; })));
+      const mockBox = field("Mock result", bind(tool, "mock_result", { tag: "textarea", class: "short code", placeholder: '{"status": "active"}' }), "JSON or text");
+      mockBox.style.display = tool.mock ? "" : "none";
+      test = testPanel(tool);
+      body.append(mockBox, test);
+
+      card.append(head, body);
+      update();
+      return card;
+    }
+
+    function paramsEditor(tool, update) {
+      const box = h("div");
+      const draw = () => {
+        box.innerHTML = "";
+        const rows = h("div", { class: "rows" });
+        if (!(tool.params || []).length) rows.appendChild(emptyRows("None. The agent calls it with no inputs."));
+        (tool.params || []).forEach((p, i) => {
+          const row = h("div", { class: "row param" },
+            bind(p, "name", { placeholder: "name", class: "code" }, update),
+            bindSelect(p, "type", [["string", "Text"], ["number", "Number"], ["boolean", "Yes/No"]], () => { draw(); update(); }),
+            bind(p, "description", { placeholder: "What the agent should put here" }),
+            bindCheck(p, "required", "Required"),
+            removeBtn(() => { tool.params.splice(i, 1); draw(); update(); }));
+          if (p.type === "string") row.appendChild(optionsInput(p, "Allowed values, comma separated (optional)"));
+          rows.appendChild(row);
+        });
+        box.append(rows, h("button", { class: "btn btn-ghost btn-sm", onclick: () => {
+          tool.params = tool.params || [];
+          tool.params.push({ name: "", type: "string", description: "", required: true, options: [] });
+          draw(); update();
+        } }, "+ Add parameter"));
+      };
+      draw();
+      return box;
+    }
+
+    function typeFields(tool, update) {
+      const vars = "Use {customer_name}, {caller_number}, {your_variable}, {param} or {link:name}.";
+      switch (tool.type) {
+        case "end_call":
+          return h("p", { class: "note" }, "Says the goodbye (if given) and hangs up.");
+        case "record_follow_up":
+          return h("p", { class: "note" }, "Saves the request to the call's follow-ups; it shows in the summary and the on-end webhook.");
+        case "schedule_callback":
+          return h("p", { class: "note" }, "Saves the callback time; it shows in the summary and the on-end webhook for your system to act on.");
+        case "transfer_call":
+          return h("div", {},
+            field("Transfer to", bind(tool, "transfer_number", { placeholder: "+919876543210", type: "tel" }, update), "E.164 number"),
+            h("p", { class: "note" }, "Works on Twilio phone calls. The “Before running” line is spoken first, then the call is handed over."));
+        case "send_message":
+          return h("div", {},
+            field("Channel", bindSelect(tool, "channel", [["whatsapp", "WhatsApp"], ["sms", "SMS"]]),
+              config?.whatsapp_ready ? "" : "WhatsApp needs TWILIO_WHATSAPP_FROM"),
+            field("Message", bind(tool, "message_template", { tag: "textarea", class: "short", placeholder: "Hi {customer_name}, …" }, update), vars),
+            h("p", { class: "note" }, "Sent through Twilio to the number on this call."));
+        case "http":
+          return h("div", {},
+            h("div", { class: "field-row", style: "grid-template-columns: 110px 1fr" },
+              h("div", {}, h("label", {}, "Method"), bindSelect(tool, "http_method", ["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => [m, m]))),
+              h("div", {}, h("label", {}, "URL"), bind(tool, "http_url", { class: "code", placeholder: "https://api.example.com/orders/{order_id}" }, update))),
+            field("Headers", bind(tool, "http_headers", { tag: "textarea", class: "short code", placeholder: '{"Authorization": "Bearer …"}' }, update), "JSON"),
+            field("Body", bind(tool, "http_body", { tag: "textarea", class: "short code", placeholder: '{"phone": "{caller_number}"}' }, update), "JSON · " + vars),
+            h("p", { class: "note" }, "The agent hears the response and tells the caller what matters. It's also saved with the call."));
+        default:
+          return h("div");
+      }
+    }
+
+    function testPanel(tool) {
+      const values = {};
+      const inputs = h("div", { class: "rows" });
+      const result = h("div", { class: "test-result" });
+      const dry = h("input", { type: "checkbox", checked: true });
+      const drawInputs = () => {
+        inputs.innerHTML = "";
+        for (const p of tool.params || []) {
+          if (!p.name) continue;
+          inputs.appendChild(h("div", { class: "row", style: "grid-template-columns: 140px 1fr; background: var(--surface)" },
+            h("span", { class: "tool-name" }, p.name + (p.required ? " *" : "")),
+            bind(values, p.name, { placeholder: p.description || "test value" })));
+        }
+      };
+      const run = async () => {
+        result.innerHTML = "";
+        result.textContent = "Running…";
+        const args = {};
+        for (const p of tool.params || []) {
+          const raw = values[p.name];
+          if (raw === undefined || raw === "") continue;
+          args[p.name] = p.type === "number" ? Number(raw) : p.type === "boolean" ? /^(true|yes|1)$/i.test(raw) : raw;
+        }
+        try {
+          const res = await fetch(`/api/sessions/${currentSession.session_id}/tools/test`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tool, args, dry_run: dry.checked,
+              input_variables: collectBuilderPayload().input_variables, links: collectBuilderPayload().links,
+              phone_number: els.phoneNumber.value.trim() || null }),
+          });
+          const data = await res.json();
+          result.textContent = "";
+          if (!res.ok) {
+            result.append(h("span", { class: "badge fail" }, "invalid"), " ", errorText(data.detail));
+            return;
+          }
+          const warnings = data.output?.problems || [];
+          result.append(
+            h("span", { class: "badge " + (data.ok ? "ok" : "fail") }, data.ok ? "ok" : "failed"),
+            warnings.length ? " " : "",
+            warnings.length ? h("span", { class: "badge mock" }, "would fail live") : "",
+            ` ${data.latency_ms} ms\n\n`,
+            warnings.length ? `Fix before going live:\n${warnings.join("\n")}\n\n` : "",
+            data.ok ? `Output:\n${JSON.stringify(data.output, null, 2)}\n\nAgent is told:\n${data.agent_instruction}`
+                    : `Error: ${data.error}\n\nAgent would say:\n${data.agent_would_say}`);
+        } catch (err) {
+          result.textContent = `Request failed: ${err.message}`;
+        }
+      };
+      const panel = h("div", { class: "tool-test" },
+        h("div", { class: "result-label" }, "Test this tool"),
+        inputs,
+        h("div", { class: "test-actions" },
+          h("button", { class: "btn btn-sm", onclick: run }, "Run test"),
+          h("label", { class: "check" }, dry, "Dry run (no message sent, no API called, no call ended)")),
+        h("p", { class: "note", style: "margin: 6px 0 0" }, "Messages go to the phone number in the call panel."),
+        result);
+      drawInputs();
+      panel.redraw = drawInputs;
+      return panel;
+    }
+
+    function addTool(type) {
+      const base = NEW_TOOL[type]();
+      let name = base.name, n = 2;
+      while (builder.tools.some((t) => t.name === name)) name = `${base.name}_${n++}`;
+      const tool = {
+        id: `${type}_${Date.now().toString(36)}`, type, enabled: true, needs_confirmation: false,
+        pre_message: "", result_template: "", failure_message: "", timeout_secs: 8, max_uses_per_call: 0,
+        mock: false, mock_result: "", params: [], ...base, name,
+      };
+      builder.tools.push(tool);
+      builder.openTools.add(tool.id);
+      renderTools();
+      document.getElementById("toolList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function buildAddToolMenu() {
+      const menu = document.getElementById("addToolMenu");
+      menu.innerHTML = "";
+      for (const [type, meta] of Object.entries(TOOL_TYPES)) {
+        menu.appendChild(h("button", { onclick: () => { menu.classList.remove("open"); addTool(type); } },
+          h("b", {}, meta.label), h("span", {}, meta.blurb)));
+      }
+      document.getElementById("addToolBtn").onclick = (e) => { e.stopPropagation(); menu.classList.toggle("open"); };
+      document.addEventListener("click", () => menu.classList.remove("open"));
+    }
+
+    // ----- Voice & call handling -----
+    function settingsFrom(session) {
+      return { ...(config.default_call_settings || {}), ...(session.call_settings || {}) };
+    }
+
+    function renderCallSettings(cs) {
+      const pace = document.getElementById("ttsPace");
+      const amb = document.getElementById("ambience");
+      pace.value = cs.tts_pace ?? 0.95;
+      amb.value = cs.ambience_volume ?? 0.03;
+      updateSliderLabels();
+      document.getElementById("idleTimeout").value = cs.idle_timeout_secs ?? 7;
+      document.getElementById("maxMinutes").value = cs.max_call_minutes ?? 10;
+      document.getElementById("nudges").value = (cs.nudge_messages || []).join("\n");
+      document.getElementById("hangupMessage").value = cs.hangup_message || "";
+      document.getElementById("maxCallMessage").value = cs.max_call_message || "";
+    }
+
+    function updateSliderLabels() {
+      document.getElementById("ttsPaceLabel").textContent = `${Number(document.getElementById("ttsPace").value).toFixed(2)}×`;
+      const v = Number(document.getElementById("ambience").value);
+      document.getElementById("ambienceLabel").textContent = v === 0 ? "off" : `${Math.round(v * 1000) / 10}%`;
+    }
+
+    function collectCallSettings() {
+      const num = (id) => Number(document.getElementById(id).value);
+      return {
+        ...(currentSession?.call_settings || {}),
+        idle_timeout_secs: num("idleTimeout"),
+        max_call_minutes: num("maxMinutes"),
+        nudge_messages: document.getElementById("nudges").value.split("\n").map((x) => x.trim()).filter(Boolean),
+        hangup_message: document.getElementById("hangupMessage").value.trim(),
+        max_call_message: document.getElementById("maxCallMessage").value.trim(),
+        tts_pace: num("ttsPace"),
+        ambience_volume: num("ambience"),
+      };
+    }
+
+    function renderBuilder(session) {
+      const clone = (x) => JSON.parse(JSON.stringify(x ?? null));
+      builder.inputVars = clone(session.input_variables) || [];
+      builder.outputVars = clone(session.output_variables) || [];
+      builder.links = clone(session.links) || [];
+      builder.tools = clone(session.tools ?? config.default_tools) || [];
+      builder.openTools = new Set();
+      document.getElementById("knowledge").value = session.knowledge || "";
+      renderInputVars();
+      renderOutputVars();
+      document.getElementById("goalVariable").value = "";
+      renderGoalOptions();
+      document.getElementById("goalVariable").value = session.goal_rule?.variable || "";
+      document.getElementById("goalValue").value = session.goal_rule?.value || "";
+      renderLinks();
+      renderTools();
+      renderCallSettings(settingsFrom(session));
+      const wh = session.webhooks || {};
+      document.getElementById("onStartUrl").value = wh.on_start_url || "";
+      document.getElementById("onEndUrl").value = wh.on_end_url || "";
+      document.getElementById("webhookSecret").value = wh.secret || "";
+      showError("");
+    }
+
+    function collectBuilderPayload() {
+      const goalVariable = document.getElementById("goalVariable").value;
+      return {
+        knowledge: document.getElementById("knowledge").value,
+        input_variables: builder.inputVars.filter((v) => (v.key || "").trim()).map((v) => ({ ...v, key: v.key.trim() })),
+        output_variables: builder.outputVars.filter((v) => (v.name || "").trim()).map((v) => ({ ...v, name: v.name.trim() })),
+        goal_rule: goalVariable ? { variable: goalVariable, value: document.getElementById("goalValue").value.trim() } : {},
+        tools: builder.tools,
+        links: builder.links.filter((l) => (l.name || "").trim() && (l.url || "").trim()),
+        call_settings: collectCallSettings(),
+        webhooks: {
+          on_start_url: document.getElementById("onStartUrl").value.trim(),
+          on_end_url: document.getElementById("onEndUrl").value.trim(),
+          secret: document.getElementById("webhookSecret").value.trim(),
+        },
+      };
+    }
+
+    // Problems the server would reject, found before sending.
+    function builderProblems() {
+      const out = [];
+      builder.tools.forEach((t) => toolProblems(t).forEach((p) => out.push(`Tool ${t.name || "(unnamed)"}: ${p}`)));
+      const keys = builder.inputVars.map((v) => (v.key || "").trim()).filter(Boolean);
+      for (const k of keys) if (!/^[a-zA-Z_]\w*$/.test(k)) out.push(`Variable "${k}": letters, digits and _ only.`);
+      if (new Set(keys).size !== keys.length) out.push("Two input variables share a key.");
+      builder.outputVars.forEach((v) => {
+        if (v.type === "enum" && v.name && !(v.options || []).length) out.push(`Output "${v.name}": add its options.`);
+      });
+      const idle = Number(document.getElementById("idleTimeout").value);
+      if (!(idle >= 3 && idle <= 60)) out.push("Nudge after: 3 to 60 seconds.");
+      const mins = Number(document.getElementById("maxMinutes").value);
+      if (!(mins >= 1 && mins <= 60)) out.push("Max call length: 1 to 60 minutes.");
+      return [...new Set(out)];
+    }
+
+    function errorText(detail) {
+      if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).slice(1).join(" › ")}: ${d.msg}`).join("\n");
+      return typeof detail === "string" ? detail : JSON.stringify(detail);
+    }
+
+    function showError(text) {
+      const b = document.getElementById("errorBanner");
+      b.textContent = text;
+      b.classList.toggle("visible", !!text);
+    }
+
+    function initBuilder() {
+      document.querySelectorAll("#builderTabs .tab").forEach((tab) => {
+        tab.onclick = () => {
+          document.querySelectorAll("#builderTabs .tab").forEach((t) => t.classList.toggle("active", t === tab));
+          document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === tab.dataset.tab));
+        };
+      });
+      document.getElementById("addInputVar").onclick = () => { builder.inputVars.push({ key: "", value: "", send_to_llm: true }); renderInputVars(); };
+      document.getElementById("addOutputVar").onclick = () => { builder.outputVars.push({ name: "", type: "string", options: [], description: "" }); renderOutputVars(); };
+      document.getElementById("addLink").onclick = () => { builder.links.push({ name: "", url: "", description: "" }); renderLinks(); };
+      document.getElementById("ttsPace").oninput = updateSliderLabels;
+      document.getElementById("ambience").oninput = updateSliderLabels;
+      buildAddToolMenu();
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); saveCurrentSession(); }
+      });
+    }
+
+    function renderCallResults(data) {
+      const extra = document.getElementById("summaryExtra");
+      extra.innerHTML = "";
+      const outputs = data.outputs || {};
+      if (data.goal_achieved !== null && data.goal_achieved !== undefined) {
+        extra.appendChild(h("div", { class: "result-block" },
+          h("span", { class: "badge " + (data.goal_achieved ? "ok" : "fail") }, data.goal_achieved ? "Goal achieved" : "Goal not achieved")));
+      }
+      const rows = Object.entries(outputs).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && !v.length));
+      if (rows.length) {
+        extra.appendChild(h("div", { class: "result-block" }, h("div", { class: "result-label" }, "Outputs"),
+          h("table", {}, rows.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {}, Array.isArray(v) ? v.join(", ") : String(v)))))));
+      }
+      const log = data.tool_log || [];
+      if (log.length) {
+        extra.appendChild(h("div", { class: "result-block" }, h("div", { class: "result-label" }, "Tools used"),
+          h("table", {}, log.map((e) => h("tr", {},
+            h("td", {}, e.tool),
+            h("td", {}, h("span", { class: "badge " + (e.status === "ok" ? "ok" : "fail") }, e.status), ` ${e.latency_ms} ms · ${JSON.stringify(e.args)}`))))));
+      }
+      if (extra.children.length) els.summaryCard.classList.add("visible");
+    }
+
     async function init() {
       const res = await fetch("/api/config");
       config = await res.json();
@@ -1218,6 +2090,7 @@
       fillSelect(els.ttsVoice, config.tts_voices);
       fillSelect(els.ttsModel, config.tts_models);
       fillSelect(els.llmModel, config.llm_models);
+      initBuilder();
 
       const sessions = await refreshSessions();
       if (sessions.length > 0) {

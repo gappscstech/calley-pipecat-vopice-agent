@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import httpx
+from loguru import logger
 
 from calley.config import CalleySettings
 
@@ -57,6 +58,49 @@ async def dial_exotel(settings: CalleySettings, to_number: str, session_id: str)
     )
 
 
+async def _resolves_publicly(http_base: str) -> bool:
+    """Whether Cloudflare's public DNS has an address for the URL's host."""
+    host = http_base.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                "https://cloudflare-dns.com/dns-query",
+                params={"name": host, "type": "A"},
+                headers={"accept": "application/dns-json"},
+            )
+        return bool(resp.json().get("Answer"))
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+async def _check_public_url(ws_base: str) -> None:
+    """Raise if this server can't be reached at its public URL.
+
+    Twilio answers the call before it opens the media stream, so a dead public URL
+    shows up as a call that rings and then drops. Checking first turns that into a
+    clear error. Quick cloudflared tunnels get a new address on every restart.
+    """
+    http_base = ws_base.replace("wss://", "https://", 1).replace("ws://", "http://", 1)
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{http_base}/api/config")
+        reachable = resp.status_code == 200
+    except httpx.ConnectError as exc:
+        # A new tunnel's name can be missing from this machine's DNS cache for a few
+        # minutes while public resolvers, which Twilio uses, already have it.
+        reachable = await _resolves_publicly(http_base)
+        if reachable:
+            logger.warning(f"{http_base} doesn't resolve locally yet; public DNS has it: {exc}")
+    except httpx.HTTPError:
+        reachable = False
+    if not reachable:
+        raise ValueError(
+            f"PUBLIC_WS_URL ({ws_base}) is not reachable, so Twilio can't stream the call "
+            "to the agent. Restart calley/launch.sh to get a new tunnel, or point "
+            "PUBLIC_WS_URL at this server's domain."
+        )
+
+
 async def dial_twilio(settings: CalleySettings, to_number: str, session_id: str) -> DialResult:
     """Trigger an outbound Twilio call streaming 8 kHz audio to /ws/telephony/{session_id}."""
     missing = [
@@ -73,6 +117,7 @@ async def dial_twilio(settings: CalleySettings, to_number: str, session_id: str)
         raise ValueError(f"Missing Twilio config in .env: {', '.join(missing)}")
 
     ws_base = settings.public_ws_url.rstrip("/")
+    await _check_public_url(ws_base)
     twiml = (
         "<Response>"
         "<Connect>"
